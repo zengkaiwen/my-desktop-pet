@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "builtin",
+  "name": "内置动作（猫 · 日常）",
+  "species": "cat",
+  "author": "animapet",
+  "version": "1.0.0",
+  "actions": [
+    {
+      "id": "idle_day_nest",
+      "name": "窝里玩球",
+      "files": {
+        "mov": "assets/cat_idle_day_nest.mov"
+      },
+      "trigger": "idle",
+      "loop": true
+    },
+    {
+      "id": "click_roll_belly",
+      "name": "露肚皮",
+      "files": {
+        "mov": "assets/cat_click_roll_belly.mov"
+      },
+      "trigger": "manual",
+      "loop": true
+    },
+    {
+      "id": "meal_time",
+      "name": "吃东西",
+      "files": {
+        "mov": "assets/cat_meal_time.mov"
+      },
+      "trigger": "manual",
+      "loop": true
+    }
+  ]
+}
