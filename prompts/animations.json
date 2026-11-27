@@ -1,0 +1,140 @@
+{
+  "meta": {
+    "project": "animapet",
+    "desc": "纯动画式仿真桌面宠物：用户提供照片 -> AI 生成宠物完整形象 -> 生成 720x720 透明背景动画视频",
+    "provider": "阿里云百炼 wan2.6-i2v-flash (image-to-video)",
+    "sourcePhoto": "mycat/IMG_20261027_132851.jpg",
+    "referenceSet": "绿幕参考图由 sourcePhoto 图生图得到（catv3_*）：站姿 catv3_master_002 / 窝 catv3_nest_001 / 食盆 catv3_meal_001；露肚皮首帧 cat_roll_lying_001（由旧 cat_click_roll_belly 视频末帧提取）。猫咪形象为奶油银渐层短毛猫、绿眼、无项圈挂牌",
+    "actionsPolicy": "猫当前仅保留 3 个动作，且全部为无缝循环（首帧 == 末帧）：切换后常驻该动作、点击宠物不触发动作"
+  },
+  "video": {
+    "model": "wan2.6-i2v-flash",
+    "resolution": "720P",
+    "ratio": "1:1",
+    "targetSize": "720x720",
+    "durationSeconds": 8,
+    "fps": 30,
+    "audio": "none（输出静音，仅保留画面）——生成时必须显式传 parameters.audio=false，否则 wan2.6-i2v-flash 默认有声、按 0.3 元/秒计费（无声档 0.15 元/秒）",
+    "generator": "scripts/gen_video.py [action_id ...]：直接调用 DashScope 图生视频(异步)REST（bl video generate 未暴露 audio 开关，无法关音频）。显式传 audio=false，输出 960x960、无音轨的绿幕原始片段",
+    "loopTechnique": "生成循环动作时【不使用】kf2v 的 --last-frame：把同图同时当首帧和末帧会让模型为保证首尾一致，在末尾 1~2 帧直接硬闪跳回首帧（相邻帧差异飙到中位数的 8 倍以上），播放时肉眼就是『最后闪一下』。正确做法是让模型生成自然连续、均匀节拍的动作（首尾相位自然重合），再用 scripts/loopcut.py 在整段里自动搜索最佳循环窗口并裁切，得到真正无缝的循环。",
+    "loopCutScript": "scripts/loopcut.py <in.mp4> [--apply <out.mp4>]：搜索使『末帧≈首帧、且接缝幅度不超过片段自身最大相邻帧差』的窗口，纯数值指标（无需看图）。",
+    "deliveredClips": "三次调用 scripts/gen_video.py（wan2.6-i2v-flash，audio=false）生成 8s 无音轨绿幕原始片段（960x960，见 assets/raw），再用 scripts/loopcut.py 裁切无缝循环窗口并抠像：cat_idle_day_nest.mov = f6..f236（231 帧 7.70s）；cat_click_roll_belly.mov = f1..f151（151 帧 5.03s）；cat_meal_time.mov = f40..f172（133 帧 4.43s）"
+  },
+  "chroma": {
+    "keyColorHex": "#00FF00",
+    "keyColorName": "pure chroma green screen",
+    "reason": "绿色为行业标准，ffmpeg 有内置 despill；后续用 chromakey+despill 输出带 alpha 的视频"
+  },
+  "postprocess": {
+    "tool": "ffmpeg",
+    "script": "scripts/keyout.sh",
+    "keyFilter": "chromakey=<auto-key>:0.08:0.05,despill=type=green,scale=720:720",
+    "keyColorNote": "键色由 scripts/keyout.sh 自动取样左上角背景（实测约 0x07B326~0x09C622）；similarity 必须保持在 0.03-0.10 安全区间，过大（如 0.15）会把主体一起抠成透明",
+    "alphaFormats": ["mov (hevc_videotoolbox, yuva420p) 主产物", "mov (png codec, rgba) 无损备份"],
+    "unsupported": "本机 ffmpeg 的 libvpx 无法输出 VP9/VP8 alpha，故不使用 webm",
+    "note": "先抠像得到 alpha，再统一缩放到 720x720；预览用棋盘格叠加。-tag:v hvc1 必需，否则 macOS 无法解码 alpha"
+  },
+  "globalStyle": "STYLE/TECH: Photorealistic, ultra-detailed natural fur, clean soft studio lighting, shallow depth of field. Locked static camera, no camera movement, no zoom, no pan, no cuts, single continuous shot. Square 1:1 composition. FRAMING (very important): keep the animal centered and relatively small in the frame, with at least 15% empty green margin on EVERY side (left, right, top and bottom) at all times. The animal and every prop must stay ENTIRELY inside the frame for the whole clip and must NEVER touch, approach or cross any frame edge, and never be cropped or partially out of frame. The background must remain a perfectly uniform flat chroma-key green screen (pure hex #00FF00) for the entire clip, with no shadows cast on the background, no gradient, no floor line, no text and no watermark.",
+
+  "globalNegative": "camera movement, zoom, pan, cut, scene change, multiple animals, any person, any human, people, human figure, human body, human face, human hand, human fingers, human arm, human skin, human limb, silhouette of a person, hand touching the animal, text, watermark, logo, background gradient, shadow on background, drop shadow, cast shadow under subject, floor line, blurry, low quality, distorted anatomy, extra limbs, deformed paws, color spill on subject, green fringe, green tint on fur, green color cast on subject, green color bleed, green spill, green rim light, green bounce light, green reflection, backlit, rim light, colored lighting, static image, frozen, frozen frame, motionless, still photo, no movement, no motion, motionless animal, freeze, hold still, paused, stopped",
+
+  "species": {
+    "cat": {
+      "id": "cat",
+      "labelZh": "猫",
+      "referencePrompt": "Ultra-photorealistic full-body studio photograph of a cute young short-haired grey tabby cat, standing on all fours, front view facing the camera, calm neutral alert pose, natural detailed fur and whiskers, sharp focus, clean crisp product-shot look. Evenly lit by soft diffuse light coming from directly in FRONT of the cat; NO backlight, NO rim light, NO colored lighting. Render the cat as a clean die-cut cut-out / sticker with hard crisp edges, completely isolated on a perfectly flat uniform chroma-key green screen (pure green hex #00FF00) that fills the entire frame. CRITICAL: the cat's fur, paws and body must keep 100% natural colors with absolutely ZERO green tint, ZERO green color cast, ZERO green color bleed, ZERO green bounce light and ZERO green reflections on the fur, and no green fringe along the silhouette. No shadow of any kind behind the cat; no gradient; no floor line; no props; no text; no watermark. The whole cat is centered and entirely inside the frame with generous empty green margin on every side. Square 1:1 composition.",
+      "referencePromptZh": "超写实全身棚拍照片：一只可爱的幼年短毛灰色虎斑猫，四肢站立，正面朝镜头，平静中立、警觉的站姿，毛发与胡须细节自然，清晰对焦，干净的棚拍产品照质感。用从猫咪正前方打来的柔和漫射光均匀照明；不要逆光、不要轮廓光、不要彩色打光。将猫咪渲染为边缘干净锐利的剪影/贴纸式抠图，完全置于纯正均匀的绿幕（纯绿 #00FF00）之上，背景铺满整帧。关键：猫咪的毛发、爪子与身体必须保持 100% 自然本色，绝不出现任何绿色偏色、绿色染色、绿色反光、绿色环境反弹光，轮廓边缘不得有绿色镶边。猫咪身后没有任何阴影；无渐变、无地平线、无道具、无文字、无水印。整只猫居中且完整位于画面内，四周留有充足绿色空白。1:1 方形构图。",
+      "animations": [
+        {
+          "id": "idle_day_nest",
+          "name": "窝里玩球（常驻循环）",
+          "trigger": "默认动作 / 菜单手动切换",
+          "loop": true,
+          "referenceImage": "assets/ref/catv3_nest_001.png",
+          "referenceNote": "场景参考图（猫卧在窝里、窝边有小球）由 catv3_master_002.png 图生图得到，作为图生视频首帧",
+          "prompt": "SCENE+MOTION: A cozy round plush pet bed sits in the lower-center of the frame. The cat is lying inside the bed, relaxed, lazily batting a small soft ball with one front paw, letting it roll a little and catching it again, occasionally lifting its head to look at the camera, calm and playful. The motion is one complete cyclic beat that returns to its starting state: the cat's paw pushes the ball out and then draws the ball back to exactly its original resting position, the head and body gently returning to the same resting pose, so the final pose is identical to the opening pose. The clip must read as a perfect endless loop with no jump, no snap, no pop and no discontinuity at the seam. The camera does not move.",
+          "promptZh": "场景+动作：画面中下部放着一个舒适圆形的毛绒宠物窝。猫咪躺在窝里，放松地用一个前爪懒洋洋地拨弄小球，让球滚一小段再拨回来，偶尔抬头看向镜头，安静而顽皮。整段动作是一个完整的循环节拍，并回到起始状态：猫爪把小球推出去、再把它拨回最初静止的同一位置，头与身体也轻柔地回到同样的休息姿态，因此最后一帧姿态与第一帧完全一致。整条动画必须像一段完美无缝的无穷循环，接缝处绝不出现跳变、突跳、闪帧或不连续。镜头不动。"
+        },
+        {
+          "id": "click_roll_belly",
+          "name": "露肚皮（常驻循环）",
+          "trigger": "菜单手动切换",
+          "loop": true,
+          "referenceImage": "assets/ref/cat_roll_lying_001.png",
+          "referenceNote": "首帧即仰躺露肚皮姿态；不锁末帧，拍自然摆动后由 scripts/loopcut.py 裁切循环窗口 f1..f151（151 帧 5.03s）",
+          "prompt": "STYLE/TECH: Photorealistic, ultra-detailed natural fur, clean soft studio lighting, shallow depth of field. Locked static camera, no camera movement, no zoom, no pan, no cuts, single continuous shot. Square 1:1 composition. FRAMING (very important): keep the animal centered and relatively small in the frame, with at least 15% empty green margin on EVERY side (left, right, top and bottom) at all times. The animal and every prop must stay ENTIRELY inside the frame for the whole clip and must NEVER touch, approach or cross any frame edge, and never be cropped or partially out of frame. The background must remain a perfectly uniform flat chroma-key green screen (pure hex #00FF00) for the entire clip, with no shadows cast on the background, no gradient, no floor line, no text and no watermark. MOTION: At the very first frame the cat is ALREADY lying on its back showing its belly, exactly matching the opening reference image - it does NOT flop down and does NOT roll over at the start. It simply stays lying on its back for the whole clip: front paws curled and softly wiggling in the air, hind legs relaxed, head tilted toward the camera, happily swaying and gently kneading the air, playful and relaxed. No person and no human hand is ever visible in the frame. After a short while of this belly-up play it smoothly settles back into exactly the SAME lying-on-back pose as the opening frame, so the last frame matches the first frame. The clip must read as a perfect endless loop: the final pose is IDENTICAL to the first pose, with no jump, no snap, no pop and no discontinuity at the seam. The whole motion is fluid, continuous and evenly paced, with absolutely no pauses, no freezing, no holding still, no stutter and no jerky movement. The cat stays centered and fully inside the frame with generous green margin on all sides.",
+          "promptZh": "首帧猫咪就已经仰躺露肚皮（与参考图一致），开场不翻身。整段保持仰躺：前爪蜷起在空中轻轻摆动，后腿放松，头偏向镜头，愉快地摇摆、做踩奶状，顽皮放松；画面中绝不出现人或人的手。露肚皮片刻后平滑地回到与首帧完全相同的仰躺姿态，末帧 == 首帧。整条动画须为完美无穷循环，接缝无跳变/突跳/闪帧/不连续；动作流畅连续、节奏均匀，无停顿静止与卡顿。猫咪居中且完整位于画面内。"
+        },
+        {
+          "id": "meal_time",
+          "name": "吃东西（常驻循环）",
+          "trigger": "菜单手动切换",
+          "loop": true,
+          "referenceImage": "assets/ref/catv3_meal_001.png",
+          "referenceNote": "首帧即「站在食盆前、低头准备进食」姿态；生成时不锁末帧（不用 kf2v --last-frame），拍自然节拍循环；交付的是 scripts/loopcut.py 裁切后的窗口 f40..f172（133 帧 4.43s）",
+          "prompt": "STYLE/TECH: Photorealistic, ultra-detailed natural fur, clean soft studio lighting, shallow depth of field. Locked static camera, no camera movement, no zoom, no pan, no cuts, single continuous shot. Square 1:1 composition. FRAMING (very important): keep the animal centered and relatively small in the frame, with at least 15% empty green margin on EVERY side (left, right, top and bottom) at all times. The animal and every prop must stay ENTIRELY inside the frame for the whole clip and must NEVER touch, approach or cross any frame edge, and never be cropped or partially out of frame. The background must remain a perfectly uniform flat chroma-key green screen (pure hex #00FF00) for the entire clip, with no shadows cast on the background, no gradient, no floor line, no text and no watermark. SCENE: A clean ceramic pet food bowl sits on the ground in the lower-center of the frame, with a visible portion of dry cat food inside it. The cat stands directly in front of the bowl. The camera never moves, the bowl never moves and the cat never walks or changes its standing position. MOTION - a steady, even, perfectly repeating eating rhythm. At the very first frame the cat is already standing over the bowl with its head lowered down to the food, exactly matching the opening reference image. The cat then eats in a continuous repeating cycle: it lowers its head into the bowl and takes a few clearly visible bites - the head dips down into the bowl, the lower jaw and cheeks move distinctly with each chew, the ears twitch - and then it lifts its head up a moderate amount to swallow, the muzzle rising a little above the rim of the bowl while the neck stays extended forward over the bowl, and then it calmly lowers its head straight back down into the bowl and immediately starts the next bite. The head lift is gentle and moderate: the cat stays low and close to the bowl the whole time and never raises its head high or sits up. This eat-chew-lift-lower rhythm repeats smoothly and evenly, at the same tempo and the same amplitude, so that the cat passes through the identical eating posture several times during the clip, including at the very beginning and at the very end. The clip therefore ends in the same phase of the eating rhythm in which it began, and the final frame closely mirrors the first frame. The motion is smooth, fluid, continuous and evenly paced throughout: no cuts, no scene change, no sudden jump, no snapping, no popping, no frozen or motionless still frames, and the cat is never a static image. No person, no human hand, no other animal and no props other than the bowl are visible. The cat and the bowl stay centered and fully inside the frame with generous green margin on all sides.",
+          "promptZh": "场景：画面中下部地面上放着一个干净的陶瓷宠物食盆，盆中可见部分干粮；猫咪站在食盆正前方。镜头不动、食盆不动，猫咪全程不走动、不改变站位。动作——平稳、均匀、完全重复的进食节拍：首帧猫咪就已站在食盆前、低头凑近食物（与参考图一致）。随后进入连续重复的进食循环：低头探入食盆、清晰可见地连吃几口（头向下探入食盆、下颚与脸颊随每次咀嚼明显运动、耳朵抖动），再适度抬头吞咽（嘴部略高于食盆边缘、脖子仍向前伸在食盆上方），然后平静地低头回到食盆中，立即开始下一口。抬头幅度要温和适中：猫咪全程保持低位、贴近食盆，绝不把头抬得很高，也不坐起。这个「吃—嚼—抬头—低头」的节拍平稳均匀地重复，节奏与幅度一致，使猫咪在片中多次回到完全相同的进食姿态，包括开头和结尾，因此片段结束时的进食相位与开始时相同、末帧与首帧高度一致。全程动作流畅、连续、节奏均匀：无切镜、无场景切换、无突然跳变、无突跳、无闪帧、无定格或静止不动的画面，猫咪绝不是静态图片。画面中不出现任何人、人的手、其他动物，除食盆外无其他道具。猫咪与食盆全程居中且完整位于画面内，四周留有充足绿色空白。"
+        }
+      ]
+    },
+
+    "dog": {
+      "id": "dog",
+      "labelZh": "狗",
+      "referencePrompt": "Ultra-photorealistic full-body studio photograph of a cute young corgi dog, standing on all fours, front view facing the camera, calm neutral alert pose, natural detailed fur, sharp focus, clean crisp product-shot look. Evenly lit by soft diffuse light coming from directly in FRONT of the dog; NO backlight, NO rim light, NO colored lighting. Render the dog as a clean die-cut cut-out / sticker with hard crisp edges, completely isolated on a perfectly flat uniform chroma-key green screen (pure green hex #00FF00) that fills the entire frame. CRITICAL: the dog's fur, paws and body must keep 100% natural colors with absolutely ZERO green tint, ZERO green color cast, ZERO green color bleed, ZERO green bounce light and ZERO green reflections on the fur, and no green fringe along the silhouette. No shadow of any kind behind the dog; no gradient; no floor line; no props; no text; no watermark. The whole dog is centered and entirely inside the frame with generous empty green margin on every side. Square 1:1 composition.",
+      "referencePromptZh": "超写实全身棚拍照片：一只可爱的幼年柯基犬，四肢站立，正面朝镜头，平静中立、警觉的站姿，毛发细节自然，清晰对焦，干净的棚拍产品照质感。用从狗狗正前方打来的柔和漫射光均匀照明；不要逆光、不要轮廓光、不要彩色打光。将狗狗渲染为边缘干净锐利的剪影/贴纸式抠图，完全置于纯正均匀的绿幕（纯绿 #00FF00）之上，背景铺满整帧。关键：狗狗的毛发、爪子与身体必须保持 100% 自然本色，绝不出现任何绿色偏色、绿色染色、绿色反光、绿色环境反弹光，轮廓边缘不得有绿色镶边。狗狗身后没有任何阴影；无渐变、无地平线、无道具、无文字、无水印。整只狗居中且完整位于画面内，四周留有充足绿色空白。1:1 方形构图。",
+      "animations": [
+        {
+          "id": "greet_walk_in",
+          "name": "亮屏互动 - 走向主人",
+          "trigger": "屏幕亮起 / 启动时",
+          "loop": false,
+          "referenceImage": "assets/ref/dog_sit.png",
+          "referenceNote": "亮屏动画需「先坐后站起」，故首帧用坐姿参考图（由 dog_master.png 图生图得到）",
+          "prompt": "MOTION: The dog first sits upright on its haunches facing the camera, calm and still. It then slowly stands up onto all fours and walks forward toward the viewer at a calm natural pace, a coordinated quadruped walking gait, gentle tail wagging, head slightly raised with ears forward, looking at the camera, then gently slows and stops near the front of the frame. It never walks out of the frame.",
+          "promptZh": "动作：狗狗先端坐面向镜头，安静不动；随后缓缓站起变为四肢站立，再以平缓自然的步幅向镜头（主人）走来，四肢协调的行走步态，尾巴轻轻摇摆，头部微抬、耳朵向前，看着镜头，随后渐渐放慢并在画面前方停下。绝不可走出画面。"
+        },
+        {
+          "id": "click_roll_belly",
+          "name": "点击互动1 - 躺下露肚皮翻滚",
+          "trigger": "鼠标点击宠物",
+          "loop": false,
+          "prompt": "MOTION: The dog gives a happy playful reaction entirely on its own initiative, as if responding to a gentle invisible touch; no person and no human hand is ever visible in the frame. It lowers itself, flops down onto its side and rolls onto its back showing its belly, front paws curled and softly wiggling, playful and relaxed, then settles on its back looking at the camera. Throughout the whole motion the dog stays centered and fully inside the frame with generous green margin on all sides and never touches or crosses the frame edges.",
+          "promptZh": "动作：狗狗像是被轻抚后愉快地做出顽皮反应——完全由它自己完成，画面中绝不出现任何人或人的手。它身体下沉，侧身倒下并翻到仰面，露出肚皮，前爪蜷起轻轻摆动，顽皮而放松，随后仰躺定型并看着镜头。整个过程狗狗保持居中、完整位于画面内，四周留有充足绿色空白，绝不触碰或越过画面边缘。"
+        },
+        {
+          "id": "click_fetch_ball",
+          "name": "点击互动2 - 捡球送回",
+          "trigger": "鼠标点击宠物（第二形态）",
+          "loop": false,
+          "prompt": "SCENE+MOTION: A small soft ball rolls into the frame from the right side; the dog notices it, turns, chases it, pounces on it with both front paws, picks it up in its mouth, turns around and trots back toward the viewer carrying the ball in its mouth, then stops facing the camera. Both the dog and the ball stay fully inside the frame.",
+          "promptZh": "场景+动作：一个柔软的小球从画面右侧滚入；狗狗发现后转身追球，用两只前爪扑住，叼起小球，转身朝镜头小跑回来，最后面向镜头停下。狗与球全程完整位于画面内。"
+        },
+        {
+          "id": "idle_day_nest",
+          "name": "白天休息 - 窝里玩球",
+          "trigger": "用户长期无操作",
+          "loop": true,
+          "prompt": "SCENE+MOTION: A cozy round plush pet bed sits in the lower-center of the frame. The dog is lying inside the bed, relaxed, lazily batting a small soft ball with one front paw, letting it roll a little and catching it again, occasionally lifting its head to look at the camera, calm and playful.",
+          "promptZh": "场景+动作：画面中下部放着一个舒适圆形的毛绒宠物窝。狗狗躺在窝里，放松地用一个前爪懒洋洋地拨弄小球，让球滚一小段再拨回来，偶尔抬头看向镜头，安静而顽皮。"
+        },
+        {
+          "id": "meal_time",
+          "name": "吃饭 - 走向食盆进食",
+          "trigger": "每天 12:00 与 18:00",
+          "loop": false,
+          "prompt": "SCENE+MOTION: A clean ceramic pet food bowl sits on the ground in the lower-center of the frame. The dog walks toward the bowl, lowers its head and eats from the bowl with natural chewing motions, tail relaxed, occasionally lifting its head between bites.",
+          "promptZh": "场景+动作：画面中下部的地面上放着一个干净的陶瓷宠物食盆。狗狗走向食盆，低头进食，自然咀嚼，尾巴放松，偶尔在进食间抬头。"
+        },
+        {
+          "id": "night_sleep",
+          "name": "休息 - 窝里睡觉打鼾",
+          "trigger": "每天 18:00 之后",
+          "loop": true,
+          "prompt": "SCENE+MOTION: A cozy round plush pet bed sits in the lower-center of the frame. The dog is curled up asleep inside the bed, eyes closed, its body rising and falling with slow rhythmic breathing and a subtle snoring motion of the body and mouth, deeply peaceful and still; the camera does not move.",
+          "promptZh": "场景+动作：画面中下部放着一个舒适圆形的毛绒宠物窝。狗狗蜷缩在窝里熟睡，眼睛闭合，身体随缓慢有节奏的呼吸起伏，身体与嘴部有细微的打鼾动作，非常安宁静止；镜头不动。"
+        }
+      ]
+    }
+  }
+}

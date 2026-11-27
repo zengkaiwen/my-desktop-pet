@@ -1,0 +1,119 @@
+import { listen } from "@tauri-apps/api/event";
+import {
+  DEFAULT_REMINDERS,
+  EVENT_SETTINGS,
+  clampInt,
+  loadSettings,
+  saveSettings,
+  type SettingsState,
+} from "./store";
+
+/**
+ * Animapet reminder settings window.
+ *
+ * Opened from the tray ("提醒设置…"). Every edit is written straight back to the
+ * shared settings document, so the pet picks it up immediately.
+ */
+
+let state: SettingsState;
+
+function el<T extends HTMLElement>(id: string): T {
+  return document.getElementById(id) as T;
+}
+
+function render(): void {
+  const r = state.reminders;
+  el<HTMLInputElement>("set-sedentary-on").checked = r.sedentary.enabled;
+  el<HTMLInputElement>("set-sedentary-interval").value = String(r.sedentary.intervalMin);
+  el<HTMLInputElement>("set-water-on").checked = r.water.enabled;
+  el<HTMLInputElement>("set-water-goal").value = String(r.water.goal);
+  el<HTMLInputElement>("set-water-cups").value = String(state.water.cups);
+  el<HTMLInputElement>("set-lunch-on").checked = r.lunch.enabled;
+  el<HTMLInputElement>("set-lunch-time").value = r.lunch.time;
+  el<HTMLInputElement>("set-offwork-on").checked = r.offWork.enabled;
+  el<HTMLInputElement>("set-offwork-time").value = r.offWork.time;
+}
+
+function persist(): void {
+  void saveSettings(state);
+}
+
+function bind(): void {
+  const sedOn = el<HTMLInputElement>("set-sedentary-on");
+  sedOn.addEventListener("change", () => {
+    state.reminders.sedentary.enabled = sedOn.checked;
+    persist();
+  });
+
+  const sedInt = el<HTMLInputElement>("set-sedentary-interval");
+  sedInt.addEventListener("change", () => {
+    const v = clampInt(sedInt.value, 15, 480, DEFAULT_REMINDERS.sedentary.intervalMin);
+    state.reminders.sedentary.intervalMin = v;
+    sedInt.value = String(v);
+    persist();
+  });
+
+  const waterOn = el<HTMLInputElement>("set-water-on");
+  waterOn.addEventListener("change", () => {
+    state.reminders.water.enabled = waterOn.checked;
+    persist();
+  });
+
+  const waterGoal = el<HTMLInputElement>("set-water-goal");
+  waterGoal.addEventListener("change", () => {
+    const v = clampInt(waterGoal.value, 1, 30, DEFAULT_REMINDERS.water.goal);
+    state.reminders.water.goal = v;
+    waterGoal.value = String(v);
+    persist();
+  });
+
+  const waterCups = el<HTMLInputElement>("set-water-cups");
+  waterCups.addEventListener("change", () => {
+    const v = clampInt(waterCups.value, 0, 30, state.water.cups);
+    state.water.cups = v;
+    waterCups.value = String(v);
+    persist();
+  });
+
+  const lunchOn = el<HTMLInputElement>("set-lunch-on");
+  lunchOn.addEventListener("change", () => {
+    state.reminders.lunch.enabled = lunchOn.checked;
+    persist();
+  });
+
+  const lunchTime = el<HTMLInputElement>("set-lunch-time");
+  lunchTime.addEventListener("change", () => {
+    state.reminders.lunch.time = lunchTime.value || DEFAULT_REMINDERS.lunch.time;
+    lunchTime.value = state.reminders.lunch.time;
+    persist();
+  });
+
+  const offOn = el<HTMLInputElement>("set-offwork-on");
+  offOn.addEventListener("change", () => {
+    state.reminders.offWork.enabled = offOn.checked;
+    persist();
+  });
+
+  const offTime = el<HTMLInputElement>("set-offwork-time");
+  offTime.addEventListener("change", () => {
+    state.reminders.offWork.time = offTime.value || DEFAULT_REMINDERS.offWork.time;
+    offTime.value = state.reminders.offWork.time;
+    persist();
+  });
+}
+
+async function boot(): Promise<void> {
+  state = await loadSettings();
+  render();
+  bind();
+
+  // Refresh when the pet window edits the shared state (e.g. the "＋1 杯" button).
+  await listen(EVENT_SETTINGS, async () => {
+    const next = await loadSettings();
+    if (JSON.stringify(next) === JSON.stringify(state)) return;
+    state = next;
+    render();
+  });
+}
+
+void boot();

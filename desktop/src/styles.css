@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    system-ui, sans-serif;
+}
+
+#pet {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  -webkit-user-drag: none;
+}
+
+#pet.dragging {
+  cursor: grabbing;
+}
+
+/* Two stacked layers so switching clips can cross-fade instead of snapping. */
+.stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.42s ease;
+  /* keep alpha crisp; avoids the dark halo some GPUs add on downscale */
+  background: transparent;
+}
+
+.stage.on {
+  opacity: 1;
+}
+
+/* The clip itself: an alpha-channel video, played by player.ts. */
+.stage .clip {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Transient size readout ------------------------------------------------ */
+#hud {
+  position: fixed;
+  left: 50%;
+  top: 6px;
+  transform: translateX(-50%);
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  pointer-events: none;
+  z-index: 20;
+}
+
+#hud.show {
+  opacity: 1;
+}
+
+/* Reminder bubble ------------------------------------------------------- */
+/* Floats over the top of the pet, with a small tail pointing down at it. */
+#bubble {
+  position: fixed;
+  left: 50%;
+  top: 4px;
+  transform: translate(-50%, -6px) scale(0.96);
+  max-width: calc(100% - 10px);
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.97);
+  color: #1c1c1e;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-align: center;
+  z-index: 25;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+#bubble.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  pointer-events: auto;
+}
+
+#bubble.hidden {
+  display: none;
+}
+
+#bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-radius: 2px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+#bubble-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+#bubble-actions.empty {
+  display: none;
+}
+
+#bubble-actions button {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: #ffb02e;
+  color: #3a2600;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#bubble-actions button:hover {
+  filter: brightness(1.06);
+}

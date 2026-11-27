@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+    </style>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Animapet</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <div id="pet">
+      <div id="stage-a" class="stage"></div>
+      <div id="stage-b" class="stage"></div>
+    </div>
+
+    <!-- Reminder bubble: floats above the pet, some bubbles carry buttons. -->
+    <div id="bubble" class="hidden">
+      <div id="bubble-text"></div>
+      <div id="bubble-actions"></div>
+    </div>
+
+    <div id="hud"></div>
+  </body>
+</html>

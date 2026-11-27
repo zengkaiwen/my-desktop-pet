@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""gen_video.py — 直接用 DashScope「图生视频(异步)」REST 生成绿幕原始片段。
+
+为什么不用 `bl video generate`
+----------------------------
+`bl video generate` 没有暴露 DashScope 的 `parameters.audio` 开关，而
+wan2.6-i2v-flash 的 `audio` 默认是 true（生成有声视频，720P 有声 0.3 元/秒）。
+本项目交付的是无声循环动画（后续 scripts/keyout.sh 用 `-an` 丢弃音轨），有声档
+每段都白付一倍的钱。本脚本显式传 `audio=false`，落到无声档（720P 0.15 元/秒）。
+
+用法
+----
+  gen_video.py [action_id ...]     # 省略 action_id 则生成 animations.json 里 cat 的全部动作
+输出
+----
+  assets/raw/<species>_<id>.mp4    # 960x960、无音轨的绿幕原始片段（待 loopcut + keyout）
+"""
+import base64
+import json
+import mimetypes
+import os
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CFG = os.path.expanduser("~/.bailian/config.json")
+POLL_INTERVAL = 10
+POLL_TIMEOUT = 15 * 60
+
+
+def load_cfg():
+    d = json.load(open(CFG, encoding="utf-8"))
+    base = d["base_url"].rstrip("/")
+    if not base.endswith("/api/v1"):
+        base += "/api/v1"
+    return d["api_key"], base
+
+
+def data_uri(path):
+    mt = mimetypes.guess_type(path)[0] or "image/png"
+    with open(path, "rb") as f:
+        return f"data:{mt};base64," + base64.b64encode(f.read()).decode()
+
+
+def _call(req):
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"HTTP {e.code}: {e.read().decode(errors='replace')[:1000]}")
+
+
+def post_json(url, key, payload):
+    return _call(urllib.request.Request(
+        url, data=json.dumps(payload).encode(), method="POST",
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json",
+                 "X-DashScope-Async": "enable"}))
+
+
+def get_json(url, key):
+    return _call(urllib.request.Request(url, headers={"Authorization": f"Bearer {key}"}))
+
+
+def main():
+    key, base = load_cfg()
+    spec = json.load(open(os.path.join(ROOT, "prompts/animations.json"), encoding="utf-8"))
+    v, neg = spec["video"], spec["globalNegative"]
+    sp = spec["species"]["cat"]
+    want = set(sys.argv[1:])
+    raw_dir = os.path.join(ROOT, "assets/raw")
+    os.makedirs(raw_dir, exist_ok=True)
+
+    for anim in sp["animations"]:
+        aid = anim["id"]
+        if want and aid not in want:
+            continue
+        img = os.path.join(ROOT, anim["referenceImage"])
+        out = os.path.join(raw_dir, f"{sp['id']}_{aid}.mp4")
+        payload = {
+            "model": v["model"],
+            "input": {"prompt": anim["prompt"], "negative_prompt": neg, "img_url": data_uri(img)},
+            "parameters": {"resolution": v["resolution"], "duration": v["durationSeconds"],
+                           "prompt_extend": True, "audio": False, "watermark": False},
+        }
+        print(f"[gen] {aid}: create task — {v['model']} {v['resolution']} {v['durationSeconds']}s audio=false")
+        task_id = post_json(f"{base}/services/aigc/video-generation/video-synthesis", key, payload)["output"]["task_id"]
+        print(f"[gen] {aid}: task {task_id}")
+
+        deadline = time.time() + POLL_TIMEOUT
+        while True:
+            time.sleep(POLL_INTERVAL)
+            st = get_json(f"{base}/tasks/{task_id}", key)
+            status = st["output"]["task_status"]
+            if status == "SUCCEEDED":
+                url = st["output"]["video_url"]
+                break
+            if status != "RUNNING" and status != "PENDING":
+                raise SystemExit(f"[gen] {aid}: {status} -> {json.dumps(st, ensure_ascii=False)[:800]}")
+            if time.time() > deadline:
+                raise SystemExit(f"[gen] {aid}: poll timeout (task {task_id})")
+            print(f"[gen] {aid}: {status} ...")
+
+        with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
+            shutil.copyfileobj(r, f)
+        print(f"[gen] {aid}: saved {out} ({os.path.getsize(out)//1024} KB)")
+
+
+if __name__ == "__main__":
+    main()

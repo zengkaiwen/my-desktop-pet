@@ -1,0 +1,10 @@
+# 生成的大体积素材（需用 scripts/ 下的脚本重新生成）
+/assets/
+
+# 依赖与构建产物
+node_modules/
+target/
+
+# 系统 / 编辑器
+.DS_Store
+*.log
