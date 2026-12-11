@@ -1,0 +1,206 @@
+:root {
+  --bg: #0f1115;
+  --card: #171a21;
+  --line: #262b36;
+  --text: #e6e9ef;
+  --muted: #8b93a5;
+  --accent: #4f8cff;
+  --ok: #35c47a;
+  --err: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* ---------- 顶部标题栏 ---------- */
+.app-header {
+  background: linear-gradient(90deg, #1a1d26 0%, #0f1115 100%);
+  border-bottom: 1px solid var(--line);
+  padding: 0;
+  height: auto;
+  line-height: normal;
+}
+.app-header-inner { max-width: 1280px; margin: 0 auto; padding: 22px 24px 16px; }
+.app-title {
+  margin: 0; font-size: 22px; font-weight: 600; color: #fff;
+  display: flex; align-items: baseline; gap: 10px;
+}
+.app-title span { font-size: 14px; font-weight: 400; color: var(--muted); }
+.app-sub { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+/* ---------- 主内容 ---------- */
+.app-main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+
+/* ---------- 步骤卡片 ---------- */
+.step-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 12px rgba(0,0,0,.2);
+}
+.step-card .layui-card-header {
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 18px;
+  display: flex; align-items: center; gap: 12px;
+  height: auto; line-height: normal;
+}
+.step-card .layui-card-body { padding: 18px; color: var(--text); }
+.step-idx {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 13px; font-weight: 600;
+  flex-shrink: 0;
+}
+.step-title { font-size: 15px; font-weight: 600; color: #fff; }
+
+/* ---------- layui 表单元素深色适配 ---------- */
+.layui-form-label { color: var(--muted); width: 96px; padding: 9px 12px; }
+.layui-input-block { margin-left: 96px; }
+.layui-input {
+  background: #12151c;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  height: 36px;
+}
+.layui-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79,140,255,.2); }
+.layui-word-aux { color: var(--muted); }
+.layui-form-mid { color: var(--muted); padding: 9px 0 !important; }
+
+/* ---------- 物种选择 ---------- */
+.species { display: flex; gap: 8px; flex-wrap: wrap; }
+.species .layui-btn {
+  background: #222733; color: var(--text);
+  border: 1px solid var(--line);
+}
+.species .layui-btn.on {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+
+/* ---------- 照片上传 ---------- */
+.photo-name { margin-left: 10px; }
+.photo-hint { margin-left: 16px; }
+.preview img {
+  max-width: 180px; border-radius: 8px; border: 1px solid var(--line);
+  margin-top: 10px;
+}
+
+/* ---------- 操作按钮栏 ---------- */
+.action-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.action-bar .layui-form-label { width: auto; padding: 0 10px 0 0; }
+.small-hint { margin: 4px 0 14px; font-size: 12px; }
+
+/* ---------- 参考图 / 动作网格 ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+.tile {
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+  background: #12151c;
+}
+.tile .cap { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.tile img, .tile video {
+  width: 100%; border-radius: 6px; display: block;
+  background: repeating-conic-gradient(#2a2f3a 0% 25%, #1c2129 0% 50%) 50% / 20px 20px;
+}
+
+/* 单张重新生成按钮 */
+.refregen {
+  margin-top: 8px; width: 100%;
+  background: #222733; color: var(--text);
+  border: 1px solid var(--line); font-size: 12px;
+  border-radius: 6px; height: 30px; line-height: 28px;
+}
+.refregen:hover:not(:disabled) { background: #2c3340; border-color: var(--accent); color: #fff; }
+
+/* ---------- 日志面板（固定右下角，可折叠） ---------- */
+.logpanel {
+  position: fixed; right: 20px; bottom: 20px;
+  width: 420px;
+  background: #10131a; border: 1px solid var(--line); border-radius: 12px;
+  display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0,0,0,.5);
+  z-index: 999;
+  transition: height 0.2s ease;
+}
+.logpanel.collapsed {
+  height: 46px;
+}
+.logpanel:not(.collapsed) {
+  max-height: 62vh;
+}
+.loghead {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px; border-bottom: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; color: #fff;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+.loghead-right {
+  display: flex; align-items: center; gap: 10px;
+}
+.log-toggle {
+  background: transparent; border: none; color: var(--muted);
+  cursor: pointer; padding: 2px 4px; font-size: 14px;
+  display: inline-flex; align-items: center;
+  transition: transform 0.2s ease;
+}
+.log-toggle:hover { color: var(--text); }
+.logpanel.collapsed .log-toggle { transform: rotate(-90deg); }
+#log-state { color: var(--muted); font-weight: 400; font-size: 12px; }
+#log-state.ok { color: var(--ok); }
+#log-state.err { color: var(--err); }
+.logbody {
+  flex: 1; display: flex; flex-direction: column;
+  overflow: hidden; min-height: 0;
+}
+.logpanel.collapsed .logbody { display: none; }
+.steps {
+  margin: 0; padding: 10px 16px; list-style: none;
+  font-size: 12px; color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.steps li { padding: 2px 0; }
+.steps li::before { content: "○ "; }
+.steps li.running::before { content: "◐ "; color: var(--accent); }
+.steps li.running { color: var(--text); }
+.steps li.done::before { content: "● "; color: var(--ok); }
+.steps li.error::before { content: "✕ "; color: var(--err); }
+.logs {
+  margin: 0; padding: 12px 16px; overflow: auto;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #9fb0cc; white-space: pre-wrap; word-break: break-all;
+  min-height: 0;
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; top: 18px; transform: translateX(-50%);
+  background: #2a1f24; border: 1px solid #5b2b34; color: #ffd7dd;
+  padding: 10px 18px; border-radius: 8px; font-size: 13px; z-index: 1000;
+  box-shadow: 0 4px 16px rgba(0,0,0,.4);
+}
+
+/* ---------- layui 按钮深色微调 ---------- */
+.layui-btn { border-radius: 6px; }
+.layui-btn-primary {
+  background: #222733; border-color: var(--line); color: var(--text);
+}
+.layui-btn-primary:hover { background: #2c3340; border-color: var(--accent); color: #fff; }
+.layui-btn:disabled,
+.layui-btn[disabled] {
+  background: #2a2f3a !important; color: #6b7384 !important;
+  border-color: var(--line) !important; cursor: not-allowed;
+}

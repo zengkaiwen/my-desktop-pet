@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Animapet · 自用生成器</title>
+  <link rel="stylesheet" href="https://unpkg.com/layui@2.9.16/dist/css/layui.css" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+  <div class="layui-header app-header">
+    <div class="app-header-inner">
+      <h1 class="app-title">Animapet <span>自用生成器</span></h1>
+      <p class="app-sub">选宠物类型 → 上传照片 → 生成参考图 → 生成动作 → 打包下载</p>
+    </div>
+  </div>
+
+  <div class="layui-fluid app-main">
+    <div class="layui-row layui-col-space16">
+      <div class="layui-col-md9">
+
+        <!-- 步骤 1：宠物与照片 -->
+        <div class="layui-card step-card" data-step="1">
+          <div class="layui-card-header">
+            <span class="step-idx">1</span>
+            <span class="step-title">宠物与照片</span>
+          </div>
+          <div class="layui-card-body">
+            <div class="layui-form-item">
+              <label class="layui-form-label">宠物类型</label>
+              <div class="layui-input-block species" id="species-picker"></div>
+            </div>
+            <div class="layui-form-item">
+              <label class="layui-form-label">宠物照片</label>
+              <div class="layui-input-block">
+                <button type="button" class="layui-btn layui-btn-primary" id="photo-trigger">
+                  <i class="layui-icon layui-icon-upload"></i> 选择文件
+                </button>
+                <span class="layui-word-aux photo-name" id="photo-name">未选择任何文件</span>
+                <input type="file" id="photo" accept="image/*" hidden />
+                <span class="layui-word-aux photo-hint">建议：四肢站立的正面清晰照</span>
+              </div>
+            </div>
+            <div class="preview" id="photo-preview"></div>
+          </div>
+        </div>
+
+        <!-- 步骤 2：参考图 -->
+        <div class="layui-card step-card" data-step="2">
+          <div class="layui-card-header">
+            <span class="step-idx">2</span>
+            <span class="step-title">参考图</span>
+          </div>
+          <div class="layui-card-body">
+            <div class="action-bar">
+              <button class="layui-btn" id="btn-refimg" disabled>
+                <i class="layui-icon layui-icon-picture"></i> 生成参考图
+              </button>
+              <span class="layui-word-aux">AI 会先出一张「主参考图」，再生成 3 个动作的绿幕首帧；模型响应可能需要数分钟，请勿重复点击</span>
+            </div>
+            <p class="layui-text layui-word-aux small-hint">每张图卡片都可单独重新生成；单张重新生成也会调用 AI 并产生费用。</p>
+            <div class="grid" id="ref-grid"></div>
+          </div>
+        </div>
+
+        <!-- 步骤 3：动作 -->
+        <div class="layui-card step-card" data-step="3">
+          <div class="layui-card-header">
+            <span class="step-idx">3</span>
+            <span class="step-title">动作</span>
+          </div>
+          <div class="layui-card-body">
+            <div class="action-bar">
+              <button class="layui-btn" id="btn-actions" disabled>
+                <i class="layui-icon layui-icon-play"></i> 生成动作（3 个）
+              </button>
+              <label class="layui-form-label" style="width:auto;padding-left:0;">循环窗口最小帧数</label>
+              <input type="number" id="min-frames" value="90" min="30" max="240" step="5"
+                     class="layui-input" style="width:90px;display:inline-block;" />
+            </div>
+            <div class="grid" id="action-grid"></div>
+          </div>
+        </div>
+
+        <!-- 步骤 4：打包与下载 -->
+        <div class="layui-card step-card" data-step="4">
+          <div class="layui-card-header">
+            <span class="step-idx">4</span>
+            <span class="step-title">打包与下载</span>
+          </div>
+          <div class="layui-card-body">
+            <div class="action-bar">
+              <button class="layui-btn layui-btn-normal" id="btn-pack" disabled>
+                <i class="layui-icon layui-icon-file-b"></i> 打包动作包 zip
+              </button>
+              <a class="layui-btn layui-btn-primary" id="dl-pack" hidden download>
+                <i class="layui-icon layui-icon-download-circle"></i> 下载动作包
+              </a>
+            </div>
+            <p class="layui-text layui-word-aux small-hint">
+              动作包（.pack.zip）可在 Animapet 桌面端通过「动作包 → 导入动作包」加载使用。
+              桌面端本身不内置任何动作，所有动作均以动作包形式外置导入。
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 右侧日志面板 -->
+      <div class="layui-col-md3">
+        <div class="logpanel collapsed" id="logpanel">
+          <div class="loghead">
+            <span id="log-title">任务</span>
+            <div class="loghead-right">
+              <span id="log-state"></span>
+              <button type="button" class="log-toggle" id="log-toggle" title="展开/收起">
+                <i class="layui-icon layui-icon-down"></i>
+              </button>
+            </div>
+          </div>
+          <div class="logbody">
+            <ol class="steps" id="log-steps"></ol>
+            <pre class="logs" id="log-lines"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="https://unpkg.com/layui@2.9.16/dist/layui.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

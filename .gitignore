@@ -5,6 +5,10 @@
 node_modules/
 target/
 
+# 自用 Web 生成器的运行时文件
+tools/web/.sessions/
+__pycache__/
+
 # 系统 / 编辑器
 .DS_Store
 *.log
