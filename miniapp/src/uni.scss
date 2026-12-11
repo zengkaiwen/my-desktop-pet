@@ -1,0 +1,184 @@
+/**
+ * Animapet 设计令牌（Design Tokens）
+ * ------------------------------------------------------------
+ * uni-app 会把本文件自动注入到每一个 <style lang="scss"> 中，
+ * 因此这里只放「变量 / mixin」，不要输出任何实体 CSS 规则。
+ * 全局视觉：深色主题（#0f1115），与桌面端工具链保持一致的观感。
+ */
+
+/* ============ 颜色：背景 ============ */
+$color-bg: #0f1115; // 页面底色（固定）
+$color-bg-2: #14171d; // 次级底色（tabBar / 输入区）
+$color-card: #191d25; // 卡片
+$color-card-2: #20252f; // 卡片内嵌块
+$color-elevated: #262c38; // 浮层 / 选中态
+$color-mask: rgba(0, 0, 0, 0.6);
+
+/* ============ 颜色：品牌与功能 ============ */
+$color-primary: #6e5bff;
+$color-primary-light: #9c8cff;
+$color-primary-deep: #4f3fe0;
+$color-accent: #5aa9ff; // 辅助（蓝）
+$color-gold: #ffc53d; // 积分 / 金币
+$color-gold-deep: #f5a623;
+$color-success: #34d399;
+$color-warning: #fbbf24;
+$color-danger: #f87171;
+
+/* ============ 颜色：文本与边框 ============ */
+$color-text: #f5f7fa; // 主要
+$color-text-2: #a6adbb; // 次要
+$color-text-3: #6b7280; // 辅助
+$color-text-4: #4b5563; // 禁用
+$color-border: rgba(255, 255, 255, 0.08);
+$color-border-strong: rgba(255, 255, 255, 0.16);
+
+/* ============ 渐变 ============ */
+$grad-primary: linear-gradient(135deg, #6e5bff 0%, #5aa9ff 100%);
+$grad-gold: linear-gradient(135deg, #ffd76e 0%, #f5a623 100%);
+$grad-card: linear-gradient(180deg, #1c212b 0%, #161a21 100%);
+$grad-glow: radial-gradient(120% 80% at 50% 0%, rgba(110, 91, 255, 0.35) 0%, rgba(15, 17, 21, 0) 70%);
+
+/* ============ 间距（8 的倍数） ============ */
+$sp-xs: 8rpx;
+$sp-sm: 16rpx;
+$sp-md: 24rpx;
+$sp-lg: 32rpx;
+$sp-xl: 48rpx;
+$sp-xxl: 64rpx;
+
+/* ============ 圆角 ============ */
+$radius-sm: 8rpx;
+$radius-md: 16rpx;
+$radius-lg: 24rpx;
+$radius-xl: 32rpx;
+$radius-round: 999rpx;
+
+/* ============ 字号 ============ */
+$fs-h1: 44rpx;
+$fs-h2: 36rpx;
+$fs-h3: 32rpx;
+$fs-body: 28rpx;
+$fs-sm: 24rpx;
+$fs-xs: 22rpx;
+
+/* ============ 阴影 ============ */
+$shadow-card: 0 4rpx 20rpx rgba(0, 0, 0, 0.25);
+$shadow-pop: 0 16rpx 48rpx rgba(0, 0, 0, 0.45);
+$shadow-glow: 0 8rpx 32rpx rgba(110, 91, 255, 0.35);
+
+/* ============ 布局 ============ */
+$page-padding: 32rpx;
+$max-content: 686rpx;
+$btn-height: 88rpx;
+$btn-height-lg: 96rpx;
+
+/* ============ 过渡 ============ */
+$transition-base: 0.2s ease;
+
+/* ============ Mixins ============ */
+@mixin text-ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@mixin text-clamp($lines: 2) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: $lines;
+  overflow: hidden;
+}
+
+@mixin flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@mixin flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@mixin card {
+  background: $color-card;
+  border-radius: $radius-lg;
+  border: 1rpx solid $color-border;
+}
+
+/* 按钮重置：清除原生 Button 默认样式 */
+@mixin btn-reset {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  line-height: normal;
+  font-size: inherit;
+  color: inherit;
+  &::after {
+    border: none;
+  }
+}
+
+/* 主按钮（渐变胶囊） */
+@mixin btn-primary {
+  @include btn-reset;
+  height: $btn-height;
+  line-height: $btn-height;
+  border-radius: $radius-round;
+  background: $grad-primary;
+  color: #fff;
+  font-size: $fs-h3;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  transition: all $transition-base;
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+/* 次按钮（描边胶囊） */
+@mixin btn-ghost {
+  @include btn-reset;
+  height: $btn-height;
+  line-height: $btn-height;
+  border-radius: $radius-round;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1rpx solid $color-border-strong;
+  color: $color-text;
+  font-size: $fs-h3;
+  text-align: center;
+  white-space: nowrap;
+  transition: all $transition-base;
+  &:active {
+    opacity: 0.85;
+  }
+}
+
+/* 禁用态 */
+@mixin btn-disabled {
+  opacity: 0.45;
+  &:active {
+    transform: none;
+    opacity: 0.45;
+  }
+}
+
+/* 横向滚动：容器 */
+@mixin scroll-x-container {
+  white-space: nowrap;
+  width: 100%;
+}
+
+/* 横向滚动：子项 */
+@mixin scroll-x-item($width) {
+  display: inline-block;
+  vertical-align: top;
+  width: $width;
+  white-space: normal;
+}

@@ -1,0 +1,115 @@
+{
+  "pages": [
+    {
+      "path": "pages/home/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "Animapet",
+        "enablePullDownRefresh": false
+      }
+    },
+    {
+      "path": "pages/create/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "生成动作"
+      }
+    },
+    {
+      "path": "pages/credits/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "积分中心"
+      }
+    },
+    {
+      "path": "pages/mine/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/action-detail/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "动作详情"
+      }
+    },
+    {
+      "path": "pages/job-detail/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "生成结果"
+      }
+    },
+    {
+      "path": "pages/works/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "我的作品"
+      }
+    },
+    {
+      "path": "pages/recharge/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "购买积分"
+      }
+    },
+    {
+      "path": "pages/ledger/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "积分明细"
+      }
+    },
+    {
+      "path": "pages/agreement/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "用户协议"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "Animapet",
+    "navigationBarBackgroundColor": "#0f1115",
+    "backgroundColor": "#0f1115",
+    "backgroundColorTop": "#0f1115",
+    "backgroundColorBottom": "#0f1115"
+  },
+  "tabBar": {
+    "color": "#6b7280",
+    "selectedColor": "#9c8cff",
+    "backgroundColor": "#14171d",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "首页",
+        "iconPath": "static/tabbar/home.png",
+        "selectedIconPath": "static/tabbar/home-on.png"
+      },
+      {
+        "pagePath": "pages/create/index",
+        "text": "生成",
+        "iconPath": "static/tabbar/create.png",
+        "selectedIconPath": "static/tabbar/create-on.png"
+      },
+      {
+        "pagePath": "pages/credits/index",
+        "text": "积分",
+        "iconPath": "static/tabbar/credits.png",
+        "selectedIconPath": "static/tabbar/credits-on.png"
+      },
+      {
+        "pagePath": "pages/mine/index",
+        "text": "我的",
+        "iconPath": "static/tabbar/mine.png",
+        "selectedIconPath": "static/tabbar/mine-on.png"
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "triggers": [
+    {
+      "name": "jobWorkerTimer",
+      "type": "timer",
+      "config": "0 */1 * * * * *"
+    }
+  ]
+}
