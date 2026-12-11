@@ -1,6 +1,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { Stage, prefetch } from "./player";
+import { Stage, prefetchSource, forgetPack, type ClipSource } from "./player";
+import { EVENT_REGISTRY, getRegistry, type Entry } from "./registry";
 import {
   EVENT_SETTINGS,
   loadSettings,
@@ -14,15 +15,17 @@ import {
 /**
  * Animapet - desktop pet front-end.
  *
- * Renders the 3 pre-rendered transparent clips (720x720 HEVC video with an
- * alpha channel) inside a frameless, always-on-top, transparent window.
+ * Renders pre-rendered transparent clips (720x720 HEVC video with an alpha
+ * channel) inside a frameless, always-on-top, transparent window. Which
+ * actions exist comes from the backend registry (`get_registry`), so packs can
+ * be imported/removed at runtime without a recompile.
  *
  * Interaction
  *  - drag the pet            -> move the window
  *  - single click            -> no-op (clicking never triggers an action)
  *  - right click             -> disabled: the pet window has no context menu
- *  - tray icon menu          -> size / action / click-through / reminder
- *                               settings (opens a separate window) / quit
+ *  - tray icon menu          -> size / action / action packs / click-through /
+ *                               reminder settings (separate window) / quit
  *
  * Reminder settings live in their own window (`settings.html`, opened from the
  * tray); both windows share one settings document through the Rust backend.
@@ -33,13 +36,6 @@ import {
 
 const win = getCurrentWindow();
 
-/** Clip library. One alpha-channel video per animation, 720x720, 30fps, looped. */
-const CLIPS = {
-  roll: "/assets/cat_click_roll_belly.mov",
-  idleDay: "/assets/cat_idle_day_nest.mov",
-  meal: "/assets/cat_meal_time.mov",
-} as const;
-
 /** Cross-fade duration; must stay in sync with `.stage` transition in styles.css. */
 const FADE_MS = 420;
 
@@ -48,20 +44,6 @@ const SIZES = [160, 220, 300] as const;
 const DEFAULT_SIZE = 220;
 const SIZE_KEY = "animapet.size";
 const DRAG_THRESHOLD = 4;
-
-/** Menu action key -> clip URL. All three are seamless loops. */
-const ACTION_CLIPS: Record<string, string> = {
-  idle_day_nest: CLIPS.idleDay,
-  roll: CLIPS.roll,
-  meal: CLIPS.meal,
-};
-
-/** Menu action key -> HUD label. */
-const ACTION_LABELS: Record<string, string> = {
-  idle_day_nest: "窝里玩球",
-  roll: "露肚皮",
-  meal: "吃东西",
-};
 
 const pet = document.getElementById("pet")!;
 /** Two stacked layers; the inactive one fades in while the active one fades out. */
@@ -78,8 +60,9 @@ const bubbleActions = document.getElementById("bubble-actions")!;
 
 let size = readStoredSize();
 let active = 0; // index of the currently visible layer
-let currentSrc = ""; // clip URL currently on screen
-let pinnedLoop: string | null = null; // user-picked loop; null means the default idle
+let currentSource: ClipSource | null = null; // clip source currently on screen
+let registry: Entry[] = []; // every playable action, from the backend
+let pinnedKey: string | null = null; // user-picked action ("<packId>.<actionId>")
 
 // --------------------------------------------------------------- helpers ---
 
@@ -138,6 +121,21 @@ async function applySize(next: number, persist = true): Promise<void> {
 
 // ------------------------------------------------------------- animation ---
 
+function entryByKey(key: string): Entry | undefined {
+  return registry.find((e) => e.key === key);
+}
+
+/** The default idle action: the first one whose trigger is `idle`. */
+function idleEntry(): Entry | undefined {
+  return registry.find((e) => e.trigger === "idle") ?? registry[0];
+}
+
+/** Two sources address the same clip (same pack, same file). */
+function sameSource(a: ClipSource | null, b: ClipSource | null): boolean {
+  if (!a || !b) return a === b;
+  return a.kind === b.kind && a.file === b.file && a.packId === b.packId;
+}
+
 /**
  * Show a clip, cross-fading from whatever is on screen.
  *
@@ -146,9 +144,9 @@ async function applySize(next: number, persist = true): Promise<void> {
  * layers alternate, and the hidden one is unloaded after the fade to stop a
  * third clip from decoding in the background.
  */
-function showClip(url: string): void {
-  if (url === currentSrc) return;
-  currentSrc = url;
+function showSource(source: ClipSource): void {
+  if (sameSource(source, currentSource)) return;
+  currentSource = source;
 
   const nextIdx = 1 - active;
   const next = stages[nextIdx];
@@ -156,8 +154,8 @@ function showClip(url: string): void {
 
   let revealed = false;
   const reveal = (): void => {
-    // `currentSrc` moved on: a newer switch already owns the cross-fade.
-    if (revealed || currentSrc !== url) return;
+    // `currentSource` moved on: a newer switch already owns the cross-fade.
+    if (revealed || !sameSource(source, currentSource)) return;
     revealed = true;
     window.clearTimeout(guard);
     next.setVisible(true);
@@ -170,32 +168,22 @@ function showClip(url: string): void {
 
   // Never stall a switch if the first frame is unexpectedly slow.
   const guard = window.setTimeout(reveal, 400);
-  void next.load(url).then(reveal);
+  void next.load(source).then(reveal);
 }
 
-function idleClip(): string {
-  return pinnedLoop ?? CLIPS.idleDay;
-}
-
-function playLoop(url: string): void {
-  showClip(url);
-}
-
+/** Show the current action: the pinned one, or the default idle. */
 function goIdle(): void {
-  playLoop(idleClip());
+  const entry = (pinnedKey ? entryByKey(pinnedKey) : undefined) ?? idleEntry();
+  if (entry) showSource(entry.source);
 }
 
 /** Switch to a menu action; it becomes the loop the pet stays on. */
 function runAction(key: string): void {
-  const url = ACTION_CLIPS[key];
-  if (!url) return;
-  pinnedLoop = url;
-  playLoop(url);
-  showHud(ACTION_LABELS[key] ?? "");
-}
-
-function preload(url: string): Promise<void> {
-  return prefetch(url);
+  const entry = entryByKey(key);
+  if (!entry) return;
+  pinnedKey = key;
+  showSource(entry.source);
+  showHud(entry.name);
 }
 
 // ------------------------------------------------------------ interaction --
@@ -494,19 +482,52 @@ async function onSettingsChanged(): Promise<void> {
   if (remindersChanged) armTimers();
 }
 
+// -------------------------------------------------------------- registry ---
+
+/** Re-pull the action registry and warm every clip so switches feel instant. */
+async function refreshRegistry(): Promise<void> {
+  registry = await getRegistry();
+  if (pinnedKey && !entryByKey(pinnedKey)) pinnedKey = null;
+  await Promise.all(registry.map((e) => prefetchSource(e.source)));
+}
+
+/** A pack was imported or removed: refresh the list and the current clip. */
+async function onRegistryChanged(): Promise<void> {
+  const before = registry;
+  let next: Entry[];
+  try {
+    next = await getRegistry();
+  } catch (err) {
+    console.error("registry refresh failed", err);
+    return;
+  }
+
+  // Drop cached clips of packs that are no longer installed.
+  const livePacks = new Set(next.map((e) => e.source.packId));
+  for (const e of before) {
+    const id = e.source.packId;
+    if (!livePacks.has(id)) forgetPack(id);
+  }
+
+  registry = next;
+  if (pinnedKey && !entryByKey(pinnedKey)) pinnedKey = null;
+  void Promise.all(registry.map((e) => prefetchSource(e.source)));
+  goIdle(); // re-resolve the on-screen action against the new registry
+}
+
 // ------------------------------------------------------------------ boot ---
 
 async function boot(): Promise<void> {
   state = await loadSettings();
   await listen(EVENT_SETTINGS, () => void onSettingsChanged());
+  await listen(EVENT_REGISTRY, () => void onRegistryChanged());
 
   try {
     await applySize(size, false);
-    await Promise.all(Object.values(CLIPS).map(preload));
+    await refreshRegistry();
     goIdle();
   } catch (err) {
     console.error("boot failed", err);
-    goIdle();
   }
   startReminders();
 }

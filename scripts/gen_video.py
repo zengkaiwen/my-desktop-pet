@@ -10,7 +10,9 @@ wan2.6-i2v-flash 的 `audio` 默认是 true（生成有声视频，720P 有声 0
 
 用法
 ----
-  gen_video.py [action_id ...]     # 省略 action_id 则生成 animations.json 里 cat 的全部动作
+  gen_video.py [--species cat|dog] [action_id ...]
+        # 省略 action_id 则生成该物种在 animations.json 里的全部动作
+        # 省略 --species 默认 cat（保持旧行为）
 输出
 ----
   assets/raw/<species>_<id>.mp4    # 960x960、无音轨的绿幕原始片段（待 loopcut + keyout）
@@ -69,8 +71,19 @@ def main():
     key, base = load_cfg()
     spec = json.load(open(os.path.join(ROOT, "prompts/animations.json"), encoding="utf-8"))
     v, neg = spec["video"], spec["globalNegative"]
-    sp = spec["species"]["cat"]
-    want = set(sys.argv[1:])
+
+    args = sys.argv[1:]
+    species = "cat"
+    if "--species" in args:
+        i = args.index("--species")
+        species = args[i + 1]
+        del args[i:i + 2]
+    force = "--force" in args
+    args = [a for a in args if a != "--force"]
+    if species not in spec["species"]:
+        raise SystemExit(f"unknown species '{species}', expected one of {list(spec['species'])}")
+    sp = spec["species"][species]
+    want = set(args)
     raw_dir = os.path.join(ROOT, "assets/raw")
     os.makedirs(raw_dir, exist_ok=True)
 
@@ -79,12 +92,17 @@ def main():
         if want and aid not in want:
             continue
         img = os.path.join(ROOT, anim["referenceImage"])
+        if not os.path.exists(img):
+            raise SystemExit(f"[gen] {aid}: reference image not found: {img}")
         out = os.path.join(raw_dir, f"{sp['id']}_{aid}.mp4")
+        if os.path.exists(out) and not force:
+            print(f"[gen] {aid}: exists, skip ({out})")
+            continue
         payload = {
             "model": v["model"],
             "input": {"prompt": anim["prompt"], "negative_prompt": neg, "img_url": data_uri(img)},
             "parameters": {"resolution": v["resolution"], "duration": v["durationSeconds"],
-                           "prompt_extend": True, "audio": False, "watermark": False},
+                           "prompt_extend": False, "audio": False, "watermark": False},
         }
         print(f"[gen] {aid}: create task — {v['model']} {v['resolution']} {v['durationSeconds']}s audio=false")
         task_id = post_json(f"{base}/services/aigc/video-generation/video-synthesis", key, payload)["output"]["task_id"]
@@ -93,7 +111,13 @@ def main():
         deadline = time.time() + POLL_TIMEOUT
         while True:
             time.sleep(POLL_INTERVAL)
-            st = get_json(f"{base}/tasks/{task_id}", key)
+            try:
+                st = get_json(f"{base}/tasks/{task_id}", key)
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                print(f"[gen] {aid}: poll error ({e}), retry ...")
+                if time.time() > deadline:
+                    raise SystemExit(f"[gen] {aid}: poll timeout (task {task_id})")
+                continue
             status = st["output"]["task_status"]
             if status == "SUCCEEDED":
                 url = st["output"]["video_url"]
@@ -104,8 +128,16 @@ def main():
                 raise SystemExit(f"[gen] {aid}: poll timeout (task {task_id})")
             print(f"[gen] {aid}: {status} ...")
 
-        with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
-            shutil.copyfileobj(r, f)
+        for attempt in range(1, 6):
+            try:
+                with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
+                    shutil.copyfileobj(r, f)
+                break
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                if attempt == 5:
+                    raise
+                print(f"[gen] {aid}: download error ({e}), retry {attempt}/5 ...")
+                time.sleep(5)
         print(f"[gen] {aid}: saved {out} ({os.path.getsize(out)//1024} KB)")
 
 

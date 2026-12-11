@@ -6,37 +6,67 @@
  * on the GPU/VideoToolbox - painting decoded WebP frames by hand on a canvas was
  * what made the pet stutter.
  *
- * The assets are served over the in-app `tauri://localhost` scheme, which does
- * not implement HTTP Range requests; a <video> pointed straight at such a URL
- * cannot reliably seek or loop. Each clip is therefore fetched once into a Blob
- * and played from a `blob:` URL, which is fully seekable and needs no range.
+ * Every clip comes from an imported action pack, which lives in the app data
+ * dir outside `frontendDist`; its bytes are read over IPC.
+ *
+ * The in-app scheme does not implement HTTP Range requests, so a <video>
+ * pointed straight at it cannot reliably seek or loop. Each clip is therefore
+ * read once into a Blob and played from a `blob:` URL, which is fully seekable.
  */
 
-/** Deployed clip URL -> object URL holding the whole file in memory. */
+import { invoke } from "@tauri-apps/api/core";
+
+/** Where a clip's bytes come from; mirrors `packs::Source` in Rust. */
+export interface ClipSource {
+  /** Always `"pack"` (read over IPC from the app data dir). */
+  kind: "pack";
+  /** Path relative to the pack dir. */
+  file: string;
+  packId: string;
+}
+
+/** Stable cache key for a source; also identifies a clip in logs. */
+function sourceKey(source: ClipSource): string {
+  return `pack:${source.packId}:${source.file}`;
+}
+
+/** Resolved object URL per source key, so a clip is only read once. */
 const blobs = new Map<string, Promise<string>>();
 
-function clipSrc(url: string): Promise<string> {
-  let pending = blobs.get(url);
+function readBlob(source: ClipSource): Promise<Blob> {
+  return invoke<ArrayBuffer>("read_action_asset", {
+    packId: source.packId,
+    file: source.file,
+  }).then((buf) => new Blob([buf]));
+}
+
+function clipSrc(source: ClipSource): Promise<string> {
+  const key = sourceKey(source);
+  let pending = blobs.get(key);
   if (!pending) {
-    pending = fetch(url)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.blob();
-      })
+    pending = readBlob(source)
       .then((blob) => URL.createObjectURL(blob))
       .catch((err: unknown) => {
-        blobs.delete(url); // let a later switch retry
-        console.error(`clip fetch failed: ${url}`, err);
-        return url; // last resort: let the element try the raw URL
+        blobs.delete(key); // let a later switch retry
+        console.error(`clip fetch failed: ${key}`, err);
+        return source.file; // last resort: let the element try the raw path
       });
-    blobs.set(url, pending);
+    blobs.set(key, pending);
   }
   return pending;
 }
 
+/** Drop cached clips that came from `packId` (used when a pack is re-imported). */
+export function forgetPack(packId: string): void {
+  const prefix = `pack:${packId}:`;
+  for (const key of [...blobs.keys()]) {
+    if (key.startsWith(prefix)) blobs.delete(key);
+  }
+}
+
 /** Warm the blob cache for a clip so the first switch is instant. */
-export function prefetch(url: string): Promise<void> {
-  return clipSrc(url).then(() => undefined);
+export function prefetchSource(source: ClipSource): Promise<void> {
+  return clipSrc(source).then(() => undefined);
 }
 
 /**
@@ -70,12 +100,12 @@ export class Stage {
     this.root.classList.toggle("on", on);
   }
 
-  /** Load `url` and start playing; resolves once the first frame is decodable. */
-  async load(url: string): Promise<void> {
+  /** Load `source` and start playing; resolves once the first frame is decodable. */
+  async load(source: ClipSource): Promise<void> {
     this.token += 1;
     const token = this.token;
 
-    const src = await clipSrc(url);
+    const src = await clipSrc(source);
     if (token !== this.token) return;
 
     const video = this.video;
@@ -94,7 +124,7 @@ export class Stage {
     try {
       await video.play();
     } catch (err) {
-      console.error(`clip play failed: ${url}`, err);
+      console.error(`clip play failed: ${sourceKey(source)}`, err);
     }
   }
 
