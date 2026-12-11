@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="/src/settings.css" />
-    <title>Animapet 提醒设置</title>
+    <title>小宠 提醒设置</title>
     <script type="module" src="/src/settings.ts" defer></script>
   </head>
 
@@ -57,6 +57,16 @@
           <div class="set-row sub">
             <span>提醒时间</span>
             <input id="set-offwork-time" type="time" />
+          </div>
+        </section>
+
+        <section class="set-item">
+          <div class="set-row">
+            <span class="set-title">稍后提醒</span>
+          </div>
+          <div class="set-row sub">
+            <span>延后间隔（分钟）</span>
+            <input id="set-snooze" type="number" min="1" max="120" step="1" />
           </div>
         </section>
 

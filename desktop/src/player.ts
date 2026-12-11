@@ -1,5 +1,5 @@
 /**
- * Animapet - transparent clip playback.
+ * 小宠 - transparent clip playback.
  *
  * Every clip is a 720x720 video carrying a real alpha channel (HEVC `.mov`,
  * yuva420p). Playback is delegated to a native <video> element so decoding runs
@@ -30,6 +30,26 @@ function sourceKey(source: ClipSource): string {
   return `pack:${source.packId}:${source.file}`;
 }
 
+/**
+ * MIME type for a clip file. WKWebView refuses a `blob:` whose type is empty
+ * (`MEDIA_ERR_SRC_NOT_SUPPORTED`), so the Blob has to carry the right type —
+ * the built-in path got it for free from the asset protocol's Content-Type.
+ */
+function mimeFor(file: string): string {
+  const ext = file.slice(file.lastIndexOf(".") + 1).toLowerCase();
+  switch (ext) {
+    case "mov":
+      return "video/quicktime";
+    case "webm":
+      return "video/webm";
+    case "mp4":
+    case "m4v":
+      return "video/mp4";
+    default:
+      return "video/quicktime";
+  }
+}
+
 /** Resolved object URL per source key, so a clip is only read once. */
 const blobs = new Map<string, Promise<string>>();
 
@@ -37,7 +57,7 @@ function readBlob(source: ClipSource): Promise<Blob> {
   return invoke<ArrayBuffer>("read_action_asset", {
     packId: source.packId,
     file: source.file,
-  }).then((buf) => new Blob([buf]));
+  }).then((buf) => new Blob([buf], { type: mimeFor(source.file) }));
 }
 
 function clipSrc(source: ClipSource): Promise<string> {

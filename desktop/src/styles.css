@@ -12,6 +12,9 @@ body {
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
+  /* The top BUBBLE_EXTRA_H band is transparent and must pass clicks through to
+     the windows behind; only the interactive elements below opt back in. */
+  pointer-events: none;
   cursor: default;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
     system-ui, sans-serif;
@@ -19,10 +22,16 @@ body {
 
 #pet {
   position: fixed;
-  inset: 0;
+  /* The window is `size + 70px` tall; the pet occupies the bottom `size` px so
+     the top 70px stays free for the reminder bubble. */
+  top: 70px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
   cursor: grab;
   -webkit-user-drag: none;
 }
@@ -58,6 +67,63 @@ body {
   -webkit-user-select: none;
 }
 
+/* Empty state: no action pack installed yet --------------------------- */
+/* A dashed drop-zone over the pet area; clicking it opens the import dialog. */
+#empty {
+  position: absolute;
+  /* Align with the pet area (which starts at top: 70px). */
+  top: 78px;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 2px dashed rgba(130, 130, 130, 0.85);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.4);
+  color: #4a4a4a;
+  text-align: center;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 15;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  #empty {
+    background: rgba(0, 0, 0, 0.32);
+    color: #e6e6e6;
+    border-color: rgba(220, 220, 220, 0.7);
+  }
+}
+
+#empty.hidden {
+  display: none;
+}
+
+#empty:hover {
+  border-color: #ffb02e;
+  color: #ffb02e;
+}
+
+#empty-plus {
+  font-size: 26px;
+  line-height: 1;
+}
+
+#empty-text {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#empty-hint {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
 /* Transient size readout ------------------------------------------------ */
 #hud {
   position: fixed;
@@ -82,78 +148,155 @@ body {
 }
 
 /* Reminder bubble ------------------------------------------------------- */
-/* Floats over the top of the pet, with a small tail pointing down at it. */
+/* Floats over the top of the pet, with a small tail pointing down at it.
+   Styled after Apple's "Liquid Aqua" (Liquid Glass 2.0): a frosted surface a
+   touch lighter than the backdrop, faint dark borders on the horizontal axis,
+   light borders on the vertical axis, and a vertical glow gradient whose
+   darkest band sits just above the centre. */
 #bubble {
   position: fixed;
   left: 50%;
   top: 4px;
   transform: translate(-50%, -6px) scale(0.96);
-  max-width: calc(100% - 10px);
-  padding: 7px 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.97);
+  width: calc(100% - 16px);
+  max-width: 250px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 16px;
   color: #1c1c1e;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
   font-size: 11.5px;
-  line-height: 1.35;
+  line-height: 1.4;
   text-align: center;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.7) 0%,
+    rgba(255, 255, 255, 0.34) 40%,
+    rgba(255, 255, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0.42) 78%,
+    rgba(255, 255, 255, 0.68) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(180%) brightness(1.05);
+  backdrop-filter: blur(20px) saturate(180%) brightness(1.05);
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.7);
+  border-left: 1px solid rgba(0, 0, 0, 0.16);
+  border-right: 1px solid rgba(0, 0, 0, 0.16);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.45);
   z-index: 25;
   opacity: 0;
   transition: opacity 0.18s ease, transform 0.18s ease;
   pointer-events: none;
 }
 
+/* Reminder bubble ------------------------------------------------------- */
+/* One translucent glass panel holding the caption and the action pills.
+   Deliberately no `backdrop-filter`: in a transparent WKWebView it paints an
+   opaque box behind the element instead of blurring, so the glass is faked
+   with a very light translucent gradient plus a faint rim. */
+#bubble {
+  position: fixed;
+  left: 50%;
+  top: 14px;
+  transform: translate(-50%, 0);
+  width: calc(100% - 16px);
+  max-width: 250px;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  color: #1c1c1e;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  border: 1px solid #595959;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  z-index: 25;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.6s ease;
+  pointer-events: none;
+}
+
+/* Strong-reminder flash: the border pulses rapidly between the base dark color
+   and a bright orange, with an orange glow, to grab attention. */
+#bubble.flash {
+  animation: bubble-flash 0.3s ease-in-out infinite alternate;
+}
+
+@keyframes bubble-flash {
+  from {
+    border-color: #595959;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  to {
+    border-color: #ff8a00;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      0 0 12px 2px rgba(255, 138, 0, 0.7);
+  }
+}
+
 #bubble.show {
   opacity: 1;
-  transform: translate(-50%, 0) scale(1);
-  pointer-events: auto;
+  transform: translate(-50%, 0);
 }
 
 #bubble.hidden {
   display: none;
 }
 
-#bubble::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -4px;
-  width: 10px;
-  height: 10px;
-  background: inherit;
-  border-radius: 2px;
-  transform: translateX(-50%) rotate(45deg);
-}
-
 #bubble-text {
+  padding: 2px 4px;
+  color: #595959;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: left;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 #bubble-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
-  margin-top: 6px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 #bubble-actions.empty {
   display: none;
 }
 
+/* Action links are rendered as plain text; hovering highlights the text. */
 #bubble-actions button {
-  padding: 3px 9px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: #ffb02e;
-  color: #3a2600;
+  border-radius: 0;
+  background: none;
+  color: #323232;
   font: inherit;
-  font-size: 11px;
-  cursor: pointer;
+  font-size: 10px;
+  font-weight: 500;
   white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.15s ease;
 }
 
 #bubble-actions button:hover {
-  filter: brightness(1.06);
+  color: #ffb02e;
+}
+
+#bubble-actions button:active {
+  color: #e09300;
 }

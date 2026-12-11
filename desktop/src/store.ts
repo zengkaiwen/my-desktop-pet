@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /**
- * Shared reminder state for both Animapet windows.
+ * Shared reminder state for both 小宠 windows.
  *
  * The pet window (`main.ts`) and the reminder settings window (`settings.ts`)
  * read and write the same JSON document through the Rust backend
@@ -11,11 +11,29 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type ReminderKind = "sedentary" | "water" | "lunch" | "offWork";
 
+/** A user-defined reminder: fires a custom message at a fixed time each day. */
+export interface CustomReminder {
+  /** Stable id (uuid-ish) used as the snooze/fire key. */
+  id: string;
+  /** Master switch for this reminder. */
+  enabled: boolean;
+  /** Bubble text shown when the reminder fires. */
+  text: string;
+  /** Time of day to fire, `HH:mm`. */
+  time: string;
+  /** `true`: fire every day; `false`: fire once then auto-disable. */
+  repeat: boolean;
+}
+
 export interface ReminderSettings {
+  /** How long "稍后提醒" pushes a reminder back, in minutes. */
+  snoozeMin: number;
   sedentary: { enabled: boolean; intervalMin: number };
   water: { enabled: boolean; goal: number };
   lunch: { enabled: boolean; time: string };
   offWork: { enabled: boolean; time: string };
+  /** User-defined reminders. */
+  custom: CustomReminder[];
 }
 
 export interface WaterState {
@@ -39,10 +57,12 @@ export interface SettingsState {
 export const EVENT_SETTINGS = "animapet://settings-changed";
 
 export const DEFAULT_REMINDERS: ReminderSettings = {
+  snoozeMin: 15,
   sedentary: { enabled: false, intervalMin: 120 },
   water: { enabled: false, goal: 8 },
   lunch: { enabled: false, time: "12:00" },
   offWork: { enabled: false, time: "18:00" },
+  custom: [],
 };
 
 export function pad2(n: number): string {
@@ -67,10 +87,24 @@ function normalize(raw: Partial<SettingsState>): SettingsState {
   const fired = raw.fired;
   return {
     reminders: {
+      snoozeMin: Number.isFinite(rem.snoozeMin)
+        ? Math.min(120, Math.max(1, Math.round(rem.snoozeMin as number)))
+        : DEFAULT_REMINDERS.snoozeMin,
       sedentary: { ...DEFAULT_REMINDERS.sedentary, ...rem.sedentary },
       water: { ...DEFAULT_REMINDERS.water, ...rem.water },
       lunch: { ...DEFAULT_REMINDERS.lunch, ...rem.lunch },
       offWork: { ...DEFAULT_REMINDERS.offWork, ...rem.offWork },
+      custom: Array.isArray(rem.custom)
+        ? rem.custom
+            .map((c: Partial<CustomReminder>) => ({
+              id: String(c.id ?? ""),
+              enabled: !!c.enabled,
+              text: String(c.text ?? ""),
+              time: String(c.time ?? "09:00"),
+              repeat: c.repeat !== false,
+            }))
+            .filter((c) => c.id && c.text)
+        : [],
     },
     water:
       water && water.date === day && Number.isFinite(water.cups)
@@ -94,5 +128,10 @@ export async function loadSettings(): Promise<SettingsState> {
 }
 
 export async function saveSettings(state: SettingsState): Promise<void> {
-  await invoke("set_settings", { json: JSON.stringify(state) });
+  try {
+    await invoke("set_settings", { json: JSON.stringify(state) });
+  } catch (err) {
+    console.error("saveSettings failed", err);
+    throw err;
+  }
 }

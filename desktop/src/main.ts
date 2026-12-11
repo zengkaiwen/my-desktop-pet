@@ -1,4 +1,5 @@
 import { emit, listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { Stage, prefetchSource, forgetPack, type ClipSource } from "./player";
 import { EVENT_REGISTRY, getRegistry, type Entry } from "./registry";
@@ -8,12 +9,13 @@ import {
   pad2,
   saveSettings,
   today,
+  type CustomReminder,
   type ReminderKind,
   type SettingsState,
 } from "./store";
 
 /**
- * Animapet - desktop pet front-end.
+ * 小宠 - desktop pet front-end.
  *
  * Renders pre-rendered transparent clips (720x720 HEVC video with an alpha
  * channel) inside a frameless, always-on-top, transparent window. Which
@@ -24,8 +26,10 @@ import {
  *  - drag the pet            -> move the window
  *  - single click            -> no-op (clicking never triggers an action)
  *  - right click             -> disabled: the pet window has no context menu
+ *  - no actions installed    -> a dashed placeholder box is shown; clicking it
+ *                               opens the "import action pack" dialog
  *  - tray icon menu          -> size / action / action packs / click-through /
- *                               reminder settings (separate window) / quit
+ *                               reminder settings (separate window) / about / quit
  *
  * Reminder settings live in their own window (`settings.html`, opened from the
  * tray); both windows share one settings document through the Rust backend.
@@ -41,9 +45,16 @@ const FADE_MS = 420;
 
 /** The three fixed pet sizes offered by the tray menu. */
 const SIZES = [160, 220, 300] as const;
+/** Human label per size, mirroring the tray submenu ("小/中/大"). */
+const SIZE_LABELS: Record<number, string> = { 160: "小", 220: "中", 300: "大" };
 const DEFAULT_SIZE = 220;
 const SIZE_KEY = "animapet.size";
 const DRAG_THRESHOLD = 4;
+
+/** Extra height added above the pet while a reminder bubble is open, so the
+ * bubble's top glow is not clipped by the window edge. The window grows upward
+ * and the pet stays pinned to the bottom. */
+const BUBBLE_EXTRA_H = 70;
 
 const pet = document.getElementById("pet")!;
 /** Two stacked layers; the inactive one fades in while the active one fades out. */
@@ -55,6 +66,7 @@ const hud = document.getElementById("hud")!;
 const bubble = document.getElementById("bubble")!;
 const bubbleText = document.getElementById("bubble-text")!;
 const bubbleActions = document.getElementById("bubble-actions")!;
+const emptyBox = document.getElementById("empty")!;
 
 // ---------------------------------------------------------------- state ----
 
@@ -94,7 +106,7 @@ let resizing = false;
 async function applySize(next: number, persist = true): Promise<void> {
   size = snapSize(Math.round(next));
   if (persist) localStorage.setItem(SIZE_KEY, String(size));
-  showHud(`${size} px`);
+  showHud(SIZE_LABELS[size] ?? `${size} px`);
 
   // Keep the tray check marks in sync (also covers the boot size).
   void emit("animapet://size", size);
@@ -109,7 +121,11 @@ async function applySize(next: number, persist = true): Promise<void> {
     let target: number | null = size;
     while (target !== null) {
       queuedSize = null;
-      await win.setSize(new LogicalSize(target, target));
+      // The window is always `size + BUBBLE_EXTRA_H` tall: the bottom `size` px
+      // holds the pet (pinned to the bottom via CSS), the top band is reserved
+      // for the reminder bubble so its glow is never clipped. No runtime resize
+      // is needed when the bubble opens/closes.
+      await win.setSize(new LogicalSize(target, target + BUBBLE_EXTRA_H));
       target = queuedSize;
     }
   } catch (err) {
@@ -230,12 +246,22 @@ window.addEventListener("mouseup", () => {
   dragged = false;
 });
 
+// Empty-state box: clicking it opens the import dialog.
+emptyBox.addEventListener("click", () => void importPack());
+emptyBox.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    void importPack();
+  }
+});
+
 // ---------------------------------------------------------- menu bridge ----
 
 type MenuCommand =
   | { type: "size"; value: string | number }
   | { type: "action"; value: string }
-  | { type: "passthrough"; value: boolean };
+  | { type: "passthrough"; value: boolean }
+  | { type: "preview"; value: ReminderKind };
 
 void listen<MenuCommand>("animapet://command", (event) => {
   const cmd = event.payload;
@@ -247,7 +273,10 @@ void listen<MenuCommand>("animapet://command", (event) => {
       runAction(String(cmd.value));
       break;
     case "passthrough":
-      showHud(cmd.value ? "鼠标穿透：开" : "鼠标穿透：关");
+      showHud(cmd.value ? "固定位置：开" : "固定位置：关");
+      break;
+    case "preview":
+      fire(cmd.value); // "预览提醒": show the bubble on demand
       break;
   }
 });
@@ -256,10 +285,18 @@ void listen<MenuCommand>("animapet://command", (event) => {
 
 /** Water nudges repeat on this cadence while the daily goal is unmet. */
 const WATER_INTERVAL_MS = 60 * 60 * 1000;
-/** "稍后提醒" pushes a reminder back by this much. */
-const SNOOZE_MS = 15 * 60 * 1000;
 /** How often the reminder clock is checked. */
 const TICK_MS = 30 * 1000;
+
+/** Length of "稍后提醒", in ms, from the current settings. */
+function snoozeMs(): number {
+  return state.reminders.snoozeMin * 60_000;
+}
+
+/** Label for the "稍后提醒" button, showing the configured delay. */
+function snoozeLabel(): string {
+  return `稍后提醒 (+${state.reminders.snoozeMin}min)`;
+}
 
 /** Shared reminder state (also edited by the settings window). */
 let state: SettingsState;
@@ -280,12 +317,18 @@ function rollover(): void {
     state.fired = { date: day, lunch: false, offWork: false };
     dirty = true;
   }
-  if (dirty) saveState();
+  if (dirty) {
+    firedCustom = new Set();
+    saveState();
+  }
 }
 
 let nextSedentaryAt = Infinity;
 let nextWaterAt = Infinity;
-const snoozeAt: Partial<Record<ReminderKind, number>> = {};
+/** Snooze timestamps keyed by reminder kind or custom-reminder id. */
+const snoozeAt: Record<string, number> = {};
+/** Custom-reminder ids that already fired today (daily fire-once). */
+let firedCustom = new Set<string>();
 
 /** Re-arm the interval timers relative to "now" (boot / settings change). */
 function armTimers(): void {
@@ -304,6 +347,36 @@ interface BubbleAction {
 
 let bubbleTimer: number | undefined;
 let bubbleHideTimer: number | undefined;
+
+/** Strong-reminder flash loop: while the bubble is visible, every 30s flash the
+ * border (dark <-> orange) for 5s. Cleared on dismiss. */
+let bubbleFlashInterval: number | undefined;
+let bubbleFlashTimeout: number | undefined;
+
+function startBubbleFlash(): void {
+  stopBubbleFlash();
+  const trigger = (): void => {
+    if (!bubble.classList.contains("show")) return;
+    bubble.classList.add("flash");
+    bubbleFlashTimeout = window.setTimeout(() => {
+      bubble.classList.remove("flash");
+    }, 5_000);
+  };
+  trigger(); // flash once immediately
+  bubbleFlashInterval = window.setInterval(trigger, 30_000);
+}
+
+function stopBubbleFlash(): void {
+  if (bubbleFlashInterval !== undefined) {
+    window.clearInterval(bubbleFlashInterval);
+    bubbleFlashInterval = undefined;
+  }
+  if (bubbleFlashTimeout !== undefined) {
+    window.clearTimeout(bubbleFlashTimeout);
+    bubbleFlashTimeout = undefined;
+  }
+  bubble.classList.remove("flash");
+}
 
 /** Is a reminder bubble currently on screen? */
 function bubbleVisible(): boolean {
@@ -335,8 +408,13 @@ function showBubble(opts: { text: string; actions?: BubbleAction[]; autoHideMs?:
   bubble.classList.add("show");
 
   if (bubbleTimer !== undefined) window.clearTimeout(bubbleTimer);
-  const ttl = opts.autoHideMs ?? 10_000;
+  // By default the bubble stays open until the user dismisses it (via a button
+  // or by clicking the bubble itself); pass `autoHideMs` to auto-close.
+  const ttl = opts.autoHideMs ?? 0;
   if (ttl > 0) bubbleTimer = window.setTimeout(dismissBubble, ttl);
+
+  // Start the strong-reminder border flash (every 30s, on for 5s).
+  startBubbleFlash();
 }
 
 function dismissBubble(): void {
@@ -344,6 +422,7 @@ function dismissBubble(): void {
     window.clearTimeout(bubbleTimer);
     bubbleTimer = undefined;
   }
+  stopBubbleFlash();
   bubble.classList.remove("show");
   if (bubbleHideTimer !== undefined) window.clearTimeout(bubbleHideTimer);
   bubbleHideTimer = window.setTimeout(() => {
@@ -376,9 +455,8 @@ function fireWaterBubble(): void {
             render();
           },
         },
-        { label: "知道了", onClick: dismissBubble },
+        { label: "我知道了", onClick: dismissBubble },
       ],
-      autoHideMs: 20_000,
     });
   };
   render();
@@ -390,11 +468,11 @@ function fire(kind: ReminderKind): void {
       showBubble({
         text: "坐太久啦，起来活动一下～",
         actions: [
-          { label: "起来走走", onClick: dismissBubble },
+          { label: "我知道了", onClick: dismissBubble },
           {
-            label: "稍后提醒",
+            label: snoozeLabel(),
             onClick: () => {
-              snoozeAt.sedentary = Date.now() + SNOOZE_MS;
+              snoozeAt.sedentary = Date.now() + snoozeMs();
               dismissBubble();
             },
           },
@@ -408,11 +486,11 @@ function fire(kind: ReminderKind): void {
       showBubble({
         text: `午饭时间到啦（${state.reminders.lunch.time}），去吃饭吧～`,
         actions: [
-          { label: "好，去吃饭", onClick: dismissBubble },
+          { label: "我知道了", onClick: dismissBubble },
           {
-            label: "稍后提醒",
+            label: snoozeLabel(),
             onClick: () => {
-              snoozeAt.lunch = Date.now() + SNOOZE_MS;
+              snoozeAt.lunch = Date.now() + snoozeMs();
               dismissBubble();
             },
           },
@@ -422,9 +500,42 @@ function fire(kind: ReminderKind): void {
     case "offWork":
       showBubble({
         text: "下班时间到啦，今天辛苦啦！",
-        actions: [{ label: "知道啦", onClick: dismissBubble }],
+        actions: [
+          { label: "我知道了", onClick: dismissBubble },
+          {
+            label: snoozeLabel(),
+            onClick: () => {
+              snoozeAt.offWork = Date.now() + snoozeMs();
+              dismissBubble();
+            },
+          },
+        ],
       });
       break;
+  }
+}
+
+/** Fire a user-defined reminder and (for non-repeating ones) disable it after. */
+function fireCustom(c: CustomReminder): void {
+  showBubble({
+    text: c.text,
+    actions: [
+      { label: "我知道了", onClick: dismissBubble },
+      {
+        label: snoozeLabel(),
+        onClick: () => {
+          snoozeAt[c.id] = Date.now() + snoozeMs();
+          dismissBubble();
+        },
+      },
+    ],
+  });
+  if (!c.repeat) {
+    const target = state.reminders.custom.find((x) => x.id === c.id);
+    if (target) {
+      target.enabled = false;
+      saveState();
+    }
   }
 }
 
@@ -457,12 +568,28 @@ function tick(): void {
     fire("water");
   }
 
-  // Snoozed reminders.
-  for (const kind of ["sedentary", "water", "lunch", "offWork"] as ReminderKind[]) {
-    const at = snoozeAt[kind];
-    if (at !== undefined && now >= at) {
-      delete snoozeAt[kind];
-      fire(kind);
+  // Custom (wall-clock) reminders: fire once per day once the configured time
+  // has been reached. Use a minutes-since-midnight comparison instead of an
+  // exact-minute match so a tick that skips the exact minute still fires.
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  for (const c of r.custom) {
+    if (!c.enabled || firedCustom.has(c.id)) continue;
+    const [h, m] = c.time.split(":").map((n) => Number.parseInt(n, 10));
+    const cMin = h * 60 + m;
+    if (nowMin < cMin) continue;
+    firedCustom.add(c.id);
+    fireCustom(c);
+  }
+
+  // Snoozed reminders (built-in kinds + custom ids).
+  for (const [key, at] of Object.entries(snoozeAt)) {
+    if (at === undefined || now < at) continue;
+    delete snoozeAt[key];
+    if (key === "sedentary" || key === "water" || key === "lunch" || key === "offWork") {
+      fire(key);
+    } else {
+      const c = r.custom.find((x) => x.id === key);
+      if (c) fireCustom(c);
     }
   }
 }
@@ -479,16 +606,36 @@ async function onSettingsChanged(): Promise<void> {
   if (JSON.stringify(next) === JSON.stringify(state)) return;
   const remindersChanged = JSON.stringify(next.reminders) !== JSON.stringify(state.reminders);
   state = next;
-  if (remindersChanged) armTimers();
+  if (remindersChanged) {
+    armTimers();
+    // Check immediately so a just-saved reminder whose time has arrived fires
+    // without waiting for the next 30s tick.
+    tick();
+  }
 }
 
 // -------------------------------------------------------------- registry ---
+
+/** Show the dashed placeholder exactly while no action is installed. */
+function renderEmptyState(): void {
+  emptyBox.classList.toggle("hidden", registry.length > 0);
+}
+
+/** Open the "import action pack" dialog (backend shows the native picker). */
+async function importPack(): Promise<void> {
+  try {
+    await invoke("import_action_pack");
+  } catch (err) {
+    console.error("import failed", err);
+  }
+}
 
 /** Re-pull the action registry and warm every clip so switches feel instant. */
 async function refreshRegistry(): Promise<void> {
   registry = await getRegistry();
   if (pinnedKey && !entryByKey(pinnedKey)) pinnedKey = null;
   await Promise.all(registry.map((e) => prefetchSource(e.source)));
+  renderEmptyState();
 }
 
 /** A pack was imported or removed: refresh the list and the current clip. */
@@ -512,6 +659,7 @@ async function onRegistryChanged(): Promise<void> {
   registry = next;
   if (pinnedKey && !entryByKey(pinnedKey)) pinnedKey = null;
   void Promise.all(registry.map((e) => prefetchSource(e.source)));
+  renderEmptyState();
   goIdle(); // re-resolve the on-screen action against the new registry
 }
 

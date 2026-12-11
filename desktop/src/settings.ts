@@ -9,7 +9,7 @@ import {
 } from "./store";
 
 /**
- * Animapet reminder settings window.
+ * 小宠 reminder settings window.
  *
  * Opened from the tray ("提醒设置…"). Every edit is written straight back to the
  * shared settings document, so the pet picks it up immediately.
@@ -23,6 +23,7 @@ function el<T extends HTMLElement>(id: string): T {
 
 function render(): void {
   const r = state.reminders;
+  el<HTMLInputElement>("set-snooze").value = String(r.snoozeMin);
   el<HTMLInputElement>("set-sedentary-on").checked = r.sedentary.enabled;
   el<HTMLInputElement>("set-sedentary-interval").value = String(r.sedentary.intervalMin);
   el<HTMLInputElement>("set-water-on").checked = r.water.enabled;
@@ -39,6 +40,14 @@ function persist(): void {
 }
 
 function bind(): void {
+  const snooze = el<HTMLInputElement>("set-snooze");
+  snooze.addEventListener("change", () => {
+    const v = clampInt(snooze.value, 1, 120, DEFAULT_REMINDERS.snoozeMin);
+    state.reminders.snoozeMin = v;
+    snooze.value = String(v);
+    persist();
+  });
+
   const sedOn = el<HTMLInputElement>("set-sedentary-on");
   sedOn.addEventListener("change", () => {
     state.reminders.sedentary.enabled = sedOn.checked;

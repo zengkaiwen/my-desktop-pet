@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/about.css" />
+    <title>关于小宠</title>
+    <script type="module" src="/src/about.ts" defer></script>
+  </head>
+
+  <body>
+    <main id="about">
+      <img id="about-logo" src="/about-logo.png" alt="小宠" />
+      <h1 id="about-name">小宠</h1>
+      <p id="about-version">版本 —</p>
+
+      <section id="about-doc">
+        <h2>如何导入动作</h2>
+        <ol>
+          <li>点一下菜单栏里的小宠图标，打开菜单。</li>
+          <li>选择「动作包 → 导入动作包…」，然后选中一个 <code>.pet</code> 动作包文件。</li>
+          <li>导入完成后，在「切换动作」里选择想让它做的动作。</li>
+          <li>也可以直接双击 <code>.pet</code> 文件，用「小宠」打开它来导入。</li>
+          <li>桌面上没有动作时，会有一个虚线框，点一下同样可以导入。</li>
+        </ol>
+
+        <h2>关于动作包</h2>
+        <p>
+          动作包是一个压缩文件，里面包含 <code>pack.json</code> 和
+          <code>assets/</code> 下的动作视频（<code>.mov</code> / <code>.webm</code>）。
+          可以同时安装多个动作包，并在菜单里随时切换或移除。
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

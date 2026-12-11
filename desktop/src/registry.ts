@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ClipSource } from "./player";
 
 /**
- * Animapet - the runtime action registry.
+ * 小宠 - the runtime action registry.
  *
  * Which actions exist is no longer hard-coded: the backend hands the front-end
  * one flat list of every imported action pack (`get_registry`). Importing or

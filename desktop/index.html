@@ -11,7 +11,7 @@
       }
     </style>
     <link rel="stylesheet" href="/src/styles.css" />
-    <title>Animapet</title>
+    <title>小宠</title>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
@@ -19,6 +19,13 @@
     <div id="pet">
       <div id="stage-a" class="stage"></div>
       <div id="stage-b" class="stage"></div>
+    </div>
+
+    <!-- Empty state: shown while no action pack is installed. Click to import. -->
+    <div id="empty" class="hidden" role="button" tabindex="0">
+      <div id="empty-plus">＋</div>
+      <div id="empty-text">添加动作</div>
+      <div id="empty-hint">点击导入动作包</div>
     </div>
 
     <!-- Reminder bubble: floats above the pet, some bubbles carry buttons. -->

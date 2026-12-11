@@ -27,13 +27,16 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**"],
     },
   },
-  // Two windows: the pet (`index.html`) and the separate reminder settings
-  // window (`settings.html`); both must be emitted by `vite build`.
+  // Three windows: the pet (`index.html`), the reminder settings window
+  // (`settings.html`), the custom-reminders window (`custom.html`) and the
+  // "about" window (`about.html`); all must be emitted by `vite build`.
   build: {
     rollupOptions: {
       input: {
         main: "index.html",
         settings: "settings.html",
+        custom: "custom.html",
+        about: "about.html",
       },
     },
   },

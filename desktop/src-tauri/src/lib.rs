@@ -1,7 +1,7 @@
 mod packs;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
     Mutex,
@@ -15,14 +15,18 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogKind};
 
 /// The three fixed pet sizes (logical px, square window) offered in the menus.
-const SIZES: [(u32, &str); 3] = [
-    (160, "小 (160 px)"),
-    (220, "中 (220 px)"),
-    (300, "大 (300 px)"),
-];
+const SIZES: [(u32, &str); 3] = [(160, "小"), (220, "中"), (300, "大")];
 
 /// Default size, must be one of `SIZES`.
 const DEFAULT_SIZE: u32 = 220;
+
+/// Reminder kinds offered in the "预览提醒" submenu (`preview:<kind>` item ids).
+const PREVIEW_KINDS: [(&str, &str); 4] = [
+    ("sedentary", "久坐提醒"),
+    ("water", "喝水提醒"),
+    ("lunch", "午饭提醒"),
+    ("offWork", "下班提醒"),
+];
 
 /// Rust -> front-end: a menu command was triggered.
 const EVENT_COMMAND: &str = "animapet://command";
@@ -35,6 +39,10 @@ const EVENT_REGISTRY: &str = "animapet://registry-changed";
 
 /// Label of the separate settings window.
 const SETTINGS_WINDOW: &str = "settings";
+/// Label of the custom-reminders management window.
+const CUSTOM_WINDOW: &str = "custom";
+/// Label of the "about" window.
+const ABOUT_WINDOW: &str = "about";
 /// Id of the tray icon (needed to swap its menu after a pack import/remove).
 const TRAY_ID: &str = "animapet";
 
@@ -134,15 +142,32 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     let passthrough_item = CheckMenuItem::with_id(
         app,
         "passthrough",
-        "鼠标穿透（点击不挡住别的窗口）",
+        "固定位置",
         true,
         passthrough,
         None::<&str>,
     )?;
-    let settings = MenuItem::with_id(app, "settings", "提醒设置…", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 Animapet", true, None::<&str>)?;
+
+    // "预览提醒": fire each reminder kind on demand, to see the bubble effect.
+    let preview_items = PREVIEW_KINDS
+        .iter()
+        .map(|(kind, label)| {
+            MenuItem::with_id(app, format!("preview:{kind}"), *label, true, None::<&str>)
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let preview_refs = preview_items
+        .iter()
+        .map(|item| item as &dyn IsMenuItem<Wry>)
+        .collect::<Vec<_>>();
+    let preview_menu = Submenu::with_id_and_items(app, "preview", "预览提醒", true, &preview_refs)?;
+
+    let settings = MenuItem::with_id(app, "settings", "提醒设置", true, None::<&str>)?;
+    let custom = MenuItem::with_id(app, "custom", "自定义提醒", true, None::<&str>)?;
+    let about = MenuItem::with_id(app, "about", "关于小宠", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出小宠", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
+    let sep3 = PredefinedMenuItem::separator(app)?;
 
     let items: Vec<&dyn IsMenuItem<Wry>> = vec![
         &size_menu,
@@ -150,8 +175,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         &pack_menu,
         &sep1,
         &settings,
+        &custom,
+        &preview_menu,
         &passthrough_item,
         &sep2,
+        &about,
+        &sep3,
         &quit,
     ];
     let menu = Menu::with_items(app, &items)?;
@@ -200,11 +229,22 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(true)
-        .tooltip("Animapet")
+        .tooltip("小宠")
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()));
 
-    if let Some(icon) = app.default_window_icon().cloned() {
-        builder = builder.icon(icon);
+    // On macOS the menu-bar icon is a template image: system-recolored from a
+    // pure black + alpha bitmap so it always matches the bar's light/dark look.
+    // Other platforms keep the full-colour app icon.
+    #[cfg(target_os = "macos")]
+    {
+        let template = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+        builder = builder.icon(template).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if let Some(icon) = app.default_window_icon().cloned() {
+            builder = builder.icon(icon);
+        }
     }
     builder.build(app)?;
 
@@ -238,6 +278,14 @@ fn handle_menu(app: &AppHandle, id: &str) {
         return;
     }
 
+    if let Some(kind) = id.strip_prefix("preview:") {
+        let _ = app.emit(
+            EVENT_COMMAND,
+            serde_json::json!({ "type": "preview", "value": kind }),
+        );
+        return;
+    }
+
     if let Some(pack_id) = id.strip_prefix("pack:remove:") {
         match packs::remove(app, pack_id) {
             Ok(()) => {
@@ -252,6 +300,8 @@ fn handle_menu(app: &AppHandle, id: &str) {
     match id {
         "pack:import" => prompt_import(app),
         "settings" => open_settings_window(app),
+        "custom" => open_custom_window(app),
+        "about" => open_about_window(app),
         "passthrough" => {
             let state = app.state::<PetState>();
             let on = !state.passthrough.fetch_xor(true, Ordering::SeqCst);
@@ -272,12 +322,18 @@ fn handle_menu(app: &AppHandle, id: &str) {
 }
 
 /// Where the reminder settings JSON lives (shared by both windows).
+///
+/// Lives in a `config/` subdirectory of the app data dir (mirroring how packs
+/// live in `packs/`). On this macOS install, writing a file directly into the
+/// app data root hit `EPERM` from the Tauri process, but creating a subdirectory
+/// first (then writing inside it) works — same pattern as `packs::packs_dir`.
 fn settings_path(app: &AppHandle) -> PathBuf {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let _ = fs::create_dir_all(&dir);
+    let base = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let dir = base.join("config");
+    match fs::create_dir_all(&dir) {
+        Ok(()) => eprintln!("[settings_path] created dir {}", dir.display()),
+        Err(e) => eprintln!("[settings_path] create_dir_all FAILED: {e}"),
+    }
     dir.join("settings.json")
 }
 
@@ -290,8 +346,22 @@ fn get_settings(app: AppHandle) -> String {
 /// Persist the settings JSON and notify both windows so they can refresh.
 #[tauri::command]
 fn set_settings(app: AppHandle, json: String) -> Result<(), String> {
-    serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
-    fs::write(settings_path(&app), json).map_err(|e| e.to_string())?;
+    eprintln!("[set_settings] json len = {}", json.len());
+    serde_json::from_str::<serde_json::Value>(&json).map_err(|e| format!("json parse: {e}"))?;
+    let path = settings_path(&app);
+    eprintln!("[set_settings] path = {}", path.display());
+    match fs::write(&path, &json) {
+        Ok(()) => eprintln!("[set_settings] write OK"),
+        Err(e) => {
+            eprintln!("[set_settings] write FAILED: {e}");
+            return Err(e.to_string());
+        }
+    }
+    // Verify the file exists after writing.
+    eprintln!(
+        "[set_settings] file exists after write = {}",
+        path.exists()
+    );
     let _ = app.emit(EVENT_SETTINGS, ());
     Ok(())
 }
@@ -322,6 +392,18 @@ fn remove_pack(app: AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Open the "import action pack" dialog (used by the empty-state box).
+#[tauri::command]
+fn import_action_pack(app: AppHandle) {
+    prompt_import(&app);
+}
+
+/// The app version, shown in the "about" window.
+#[tauri::command]
+fn get_app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
 /// Show the settings window, creating it on first use.
 fn open_settings_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SETTINGS_WINDOW) {
@@ -334,18 +416,48 @@ fn open_settings_window(app: &AppHandle) {
         SETTINGS_WINDOW,
         WebviewUrl::App("settings.html".into()),
     )
-    .title("Animapet 提醒设置")
+    .title("小宠 提醒设置")
     .inner_size(360.0, 520.0)
     .resizable(false)
     .center()
     .build();
 }
 
+/// Show the custom-reminders management window, creating it on first use.
+fn open_custom_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(CUSTOM_WINDOW) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, CUSTOM_WINDOW, WebviewUrl::App("custom.html".into()))
+        .title("小宠 自定义提醒")
+        .inner_size(380.0, 520.0)
+        .resizable(false)
+        .center()
+        .build();
+}
+
+/// Show the "about" window, creating it on first use.
+fn open_about_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(ABOUT_WINDOW) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, ABOUT_WINDOW, WebviewUrl::App("about.html".into()))
+        .title("关于小宠")
+        .inner_size(340.0, 480.0)
+        .resizable(false)
+        .center()
+        .build();
+}
+
 /// Non-blocking message box (safe to call from the main thread).
 fn notify(app: &AppHandle, text: &str, kind: MessageDialogKind) {
     app.dialog()
         .message(text)
-        .title("Animapet")
+        .title("小宠")
         .kind(kind)
         .show(|_| {});
 }
@@ -357,13 +469,41 @@ fn file_path_to_path(fp: &FilePath) -> Option<PathBuf> {
     }
 }
 
+/// Import a pack from a path and refresh the menu + front-end; report the result.
+fn import_pack_path(app: &AppHandle, path: &Path) {
+    match packs::import(app, path) {
+        Ok(m) => {
+            let _ = rebuild_menu(app);
+            let _ = app.emit(EVENT_REGISTRY, ());
+            notify(
+                app,
+                &format!("已导入动作包「{}」", m.name),
+                MessageDialogKind::Info,
+            );
+        }
+        Err(e) => notify(app, &format!("导入失败：{e}"), MessageDialogKind::Error),
+    }
+}
+
+/// Cold-start "open with": on Windows/Linux the file arrives as a CLI argument.
+#[cfg(not(target_os = "macos"))]
+fn import_open_args(app: &AppHandle) {
+    for arg in std::env::args_os().skip(1) {
+        let path = PathBuf::from(arg);
+        let ext = path.extension().and_then(|e| e.to_str());
+        if matches!(ext, Some("pet") | Some("zip")) {
+            import_pack_path(app, &path);
+        }
+    }
+}
+
 /// Ask for a `.zip` action pack and install it. Non-blocking: the dialog runs
 /// on the event loop and the install happens in the completion callback.
 fn prompt_import(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
         .file()
-        .add_filter("Animapet 动作包", &["zip"])
+        .add_filter("小宠 动作包", &["pet", "zip"])
         .set_title("导入动作包")
         .pick_file(move |picked| {
             let Some(fp) = picked else {
@@ -373,18 +513,7 @@ fn prompt_import(app: &AppHandle) {
                 notify(&handle, "无法读取所选文件", MessageDialogKind::Error);
                 return;
             };
-            match packs::import(&handle, &path) {
-                Ok(m) => {
-                    let _ = rebuild_menu(&handle);
-                    let _ = handle.emit(EVENT_REGISTRY, ());
-                    notify(
-                        &handle,
-                        &format!("已导入动作包「{}」", m.name),
-                        MessageDialogKind::Info,
-                    );
-                }
-                Err(e) => notify(&handle, &format!("导入失败：{e}"), MessageDialogKind::Error),
-            }
+            import_pack_path(&handle, &path);
         });
 }
 
@@ -397,7 +526,9 @@ pub fn run() {
             set_settings,
             get_registry,
             read_action_asset,
-            remove_pack
+            remove_pack,
+            import_action_pack,
+            get_app_version
         ])
         .setup(|app| {
             // macOS: run as an accessory app so the pet has no Dock icon / menu bar.
@@ -408,8 +539,26 @@ pub fn run() {
 
             let handle = app.handle().clone();
             setup_tray(&handle)?;
+
+            // Cold start via "open with" (Windows / Linux pass the file as argv).
+            #[cfg(not(target_os = "macos"))]
+            import_open_args(&handle);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // macOS hands "open this document" to the running app instead of
+            // launching a second instance; import whatever was double-clicked.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                for url in urls {
+                    if let Ok(path) = url.to_file_path() {
+                        import_pack_path(app, &path);
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
